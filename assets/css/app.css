@@ -163,3 +163,67 @@ body {
     --bs-btn-padding-x: .35rem;
     --bs-btn-line-height: 1;
 }
+
+/* ---------- knihovna: šablony (levý sloupec) a složení (střední) ---------- */
+#trainingsList,
+#trainingItemsList {
+    max-height: calc(100vh - 16rem);
+    overflow-y: auto;
+}
+
+.training-card {
+    display: flex;
+    gap: .6rem;
+    align-items: center;
+    padding: .45rem .55rem;
+    margin-bottom: .4rem;
+    background-color: #fff;
+    border: 1px solid var(--app-border);
+    border-radius: .5rem;
+    cursor: pointer;
+    transition: border-color .12s ease, box-shadow .12s ease, background-color .12s ease;
+}
+
+.training-card:hover {
+    border-color: #c8d1da;
+    box-shadow: 0 .125rem .4rem rgba(0, 0, 0, .06);
+}
+
+.training-card:focus-visible {
+    outline: 2px solid #0d6efd;
+    outline-offset: 1px;
+}
+
+.training-card.is-selected {
+    background-color: #eef4ff;
+    border-color: #0d6efd;
+}
+
+.training-body {
+    flex: 1 1 auto;
+    min-width: 0;
+}
+
+.training-name {
+    overflow: hidden;
+    font-size: .9rem;
+    font-weight: 600;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+}
+
+.training-desc {
+    display: -webkit-box;
+    overflow: hidden;
+    font-size: .78rem;
+    color: #6c757d;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
+}
+
+#compositionEmpty {
+    padding: 1.25rem .75rem;
+    border: 1px dashed var(--app-border);
+    border-radius: .5rem;
+}

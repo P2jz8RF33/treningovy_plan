@@ -41,18 +41,30 @@ $base = rtrim(BASE_URL, '/'); // '' = relativní cesty
         <div class="row g-3">
             <div class="col-3">
                 <div class="card h-100">
-                    <div class="card-header py-2 small fw-semibold">Šablony</div>
+                    <div class="card-header py-2 d-flex align-items-center justify-content-between gap-2">
+                        <span class="small fw-semibold">Šablony</span>
+                        <button type="button" id="btnNewTraining" class="btn btn-sm btn-primary">
+                            <i class="bi bi-plus-lg"></i> Nový trénink
+                        </button>
+                    </div>
                     <div class="card-body">
-                        <p class="text-muted small mb-0">Šablony (přijde v další fázi)</p>
+                        <div id="trainingsList"></div>
                     </div>
                 </div>
             </div>
 
             <div class="col-5">
                 <div class="card h-100">
-                    <div class="card-header py-2 small fw-semibold">Složení</div>
+                    <div class="card-header py-2 d-flex align-items-center justify-content-between gap-2">
+                        <span class="small fw-semibold text-truncate" id="compositionTitle">Složení</span>
+                        <span class="badge rounded-pill text-bg-light" id="compositionCount">0</span>
+                    </div>
                     <div class="card-body">
-                        <p class="text-muted small mb-0">Složení (přijde v další fázi)</p>
+                        <p class="small text-muted mb-2 d-none" id="compositionDescription"></p>
+                        <div id="trainingItemsList"></div>
+                        <p class="text-muted small text-center mb-0" id="compositionEmpty">
+                            Vyber trénink vlevo a přidej jednotky zprava
+                        </p>
                     </div>
                 </div>
             </div>
@@ -97,6 +109,7 @@ $base = rtrim(BASE_URL, '/'); // '' = relativní cesty
 <script src="<?= htmlspecialchars($base, ENT_QUOTES, 'UTF-8') ?>/assets/js/ui.js"></script>
 <script src="<?= htmlspecialchars($base, ENT_QUOTES, 'UTF-8') ?>/assets/js/views/library.js"></script>
 <script src="<?= htmlspecialchars($base, ENT_QUOTES, 'UTF-8') ?>/assets/js/modals/unit.js"></script>
+<script src="<?= htmlspecialchars($base, ENT_QUOTES, 'UTF-8') ?>/assets/js/modals/training.js"></script>
 <script src="<?= htmlspecialchars($base, ENT_QUOTES, 'UTF-8') ?>/assets/js/app.js"></script>
 </body>
 </html>

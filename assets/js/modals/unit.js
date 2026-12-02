@@ -36,6 +36,11 @@ const UnitModal = {
             this.save();
         });
 
+        const addBtn = wrap.querySelector('[data-action="add-to-training"]');
+        if (addBtn) {
+            addBtn.addEventListener('click', () => this.addToTraining());
+        }
+
         this.initialized = true;
     },
 
@@ -80,6 +85,9 @@ const UnitModal = {
             '        <div class="alert alert-danger d-none mt-3 mb-0" data-role="error" role="alert"></div>',
             '      </div>',
             '      <div class="modal-footer">',
+            '        <button type="button" class="btn btn-outline-primary d-none me-auto" data-action="add-to-training">',
+            '          <i class="bi bi-box-arrow-in-left"></i> Přidat do šablony',
+            '        </button>',
             '        <button type="button" class="btn btn-light" data-bs-dismiss="modal">Zrušit</button>',
             '        <button type="submit" class="btn btn-primary">Uložit</button>',
             '      </div>',
@@ -119,7 +127,17 @@ const UnitModal = {
         const sports = (typeof Library !== 'undefined') ? Library.sports : [];
 
         this.editId = unit ? unit.id : null;
+        this.unit = unit || null;
         f.title.textContent = unit ? 'Upravit jednotku' : 'Nová jednotka';
+
+        // „Přidat do šablony“ dává smysl jen u existující jednotky a vybrané šablony
+        const addBtn = this.el.querySelector('[data-action="add-to-training"]');
+        if (addBtn) {
+            const hasTraining = typeof Library !== 'undefined'
+                && Library.state
+                && Library.state.selectedTrainingId !== null;
+            addBtn.classList.toggle('d-none', !unit || !hasTraining);
+        }
 
         f.sport.value = unit
             ? String(unit.sport_type_id)
@@ -227,7 +245,7 @@ const UnitModal = {
             this.modal.hide();
 
             if (typeof Library !== 'undefined') {
-                await Library.loadUnits();
+                await Library.reloadAfterUnitChange();
             }
         } catch (e) {
             f.error.textContent = e.message;
@@ -236,5 +254,15 @@ const UnitModal = {
             this.saving = false;
             f.submit.disabled = false;
         }
+    },
+
+    /** Přidá upravovanou jednotku do vybrané šablony (a zavře modal). */
+    async addToTraining() {
+        if (!this.unit || typeof Library === 'undefined') {
+            return;
+        }
+
+        this.modal.hide();
+        await Library.addItemToTraining(this.unit);
     }
 };
