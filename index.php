@@ -23,14 +23,52 @@ $base = rtrim(BASE_URL, '/'); // '' = relativní cesty
 </head>
 <body>
 
-<nav id="mainNavbar" class="navbar navbar-expand navbar-light bg-white border-bottom fixed-top">
-    <div class="container-fluid">
-        <a class="navbar-brand d-flex align-items-center gap-2" href="#/kalendar">
-            <i class="bi bi-calendar3"></i>
-            <span>Tréninkové plány</span>
+<nav id="mainNavbar" class="navbar navbar-expand navbar-light bg-white border-bottom fixed-top py-2">
+    <div class="container-fluid d-flex align-items-center gap-3">
+        <a class="navbar-brand d-flex align-items-center gap-2 mb-0" href="#/kalendar">
+            <span aria-hidden="true">🏋️</span>
+            <span class="d-none d-md-inline">Tréninkové plány</span>
         </a>
-        <ul class="navbar-nav me-auto" id="mainMenu">
-            <!-- tlačítka menu doplníme v další fázi (data-route="#/kalendar" atd.) -->
+
+        <div class="d-flex align-items-center gap-2 flex-grow-1 justify-content-center" id="planBar">
+            <button type="button" id="btnNewPlan" class="btn btn-sm btn-primary text-nowrap">
+                <i class="bi bi-plus-lg"></i> Nový plán
+            </button>
+
+            <div class="dropdown" id="planDropdown">
+                <button type="button" id="planDropdownBtn"
+                        class="btn btn-sm btn-light border dropdown-toggle"
+                        data-bs-toggle="dropdown" aria-expanded="false">
+                    <span class="text-muted">Aktuální plán:</span>
+                    <span id="planDropdownLabel">žádný</span>
+                </button>
+                <ul class="dropdown-menu" id="plansDropdownMenu">
+                    <li><span class="dropdown-item-text small text-muted">Zatím žádné plány</span></li>
+                </ul>
+            </div>
+        </div>
+
+        <ul class="navbar-nav flex-row align-items-center gap-1" id="mainMenu">
+            <li class="nav-item">
+                <button type="button" id="btnSetDefaultPlan" class="btn btn-sm btn-light nav-icon-btn"
+                        disabled title="Nastavit jako výchozí plán">
+                    <i class="bi bi-star"></i>
+                    <span class="d-none d-lg-inline">Nastavit default</span>
+                </button>
+            </li>
+            <li class="nav-item">
+                <button type="button" id="btnDeletePlan" class="btn btn-sm btn-light nav-icon-btn text-danger"
+                        disabled title="Smazat plán">
+                    <i class="bi bi-trash"></i>
+                    <span class="d-none d-lg-inline">Smazat plán</span>
+                </button>
+            </li>
+            <li class="nav-item">
+                <a class="nav-link" href="#/treninky" data-route="#/treninky" title="Knihovna tréninků">
+                    <i class="bi bi-collection"></i>
+                    <span class="d-none d-lg-inline">Knihovna</span>
+                </a>
+            </li>
         </ul>
     </div>
 </nav>
@@ -110,6 +148,7 @@ $base = rtrim(BASE_URL, '/'); // '' = relativní cesty
 <script src="<?= htmlspecialchars($base, ENT_QUOTES, 'UTF-8') ?>/assets/js/views/library.js"></script>
 <script src="<?= htmlspecialchars($base, ENT_QUOTES, 'UTF-8') ?>/assets/js/modals/unit.js"></script>
 <script src="<?= htmlspecialchars($base, ENT_QUOTES, 'UTF-8') ?>/assets/js/modals/training.js"></script>
+<script src="<?= htmlspecialchars($base, ENT_QUOTES, 'UTF-8') ?>/assets/js/modals/plan.js"></script>
 <script src="<?= htmlspecialchars($base, ENT_QUOTES, 'UTF-8') ?>/assets/js/app.js"></script>
 </body>
 </html>
