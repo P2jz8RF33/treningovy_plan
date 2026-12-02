@@ -33,6 +33,11 @@ const App = {
 
         this.setActiveMenu(hash);
 
+        // knihovna jednotek se načítá až při vstupu na #/treninky
+        if (hash === '#/treninky' && typeof Library !== 'undefined') {
+            Library.activate();
+        }
+
         return hash;
     },
 

@@ -37,7 +37,52 @@ $base = rtrim(BASE_URL, '/'); // '' = relativní cesty
 
 <main id="app" class="container-fluid pt-5 mt-4">
     <div id="view-calendar"></div>
-    <div id="view-library" style="display:none"></div>
+    <div id="view-library" style="display:none">
+        <div class="row g-3">
+            <div class="col-3">
+                <div class="card h-100">
+                    <div class="card-header py-2 small fw-semibold">Šablony</div>
+                    <div class="card-body">
+                        <p class="text-muted small mb-0">Šablony (přijde v další fázi)</p>
+                    </div>
+                </div>
+            </div>
+
+            <div class="col-5">
+                <div class="card h-100">
+                    <div class="card-header py-2 small fw-semibold">Složení</div>
+                    <div class="card-body">
+                        <p class="text-muted small mb-0">Složení (přijde v další fázi)</p>
+                    </div>
+                </div>
+            </div>
+
+            <div class="col-4">
+                <div class="card h-100">
+                    <div class="card-header py-2 d-flex align-items-center justify-content-between gap-2">
+                        <span class="small fw-semibold">Dostupné jednotky</span>
+                        <button type="button" id="btnNewUnit" class="btn btn-sm btn-primary">
+                            <i class="bi bi-plus-lg"></i> Nová jednotka
+                        </button>
+                    </div>
+                    <div class="card-body">
+                        <div class="row g-2 mb-3">
+                            <div class="col-7">
+                                <select id="librarySportFilter" class="form-select form-select-sm" aria-label="Filtr podle sportu">
+                                    <option value="">Všechny sporty</option>
+                                </select>
+                            </div>
+                            <div class="col-5">
+                                <input type="search" id="librarySearch" class="form-control form-control-sm"
+                                       placeholder="Hledat…" aria-label="Hledat jednotku">
+                            </div>
+                        </div>
+                        <div id="unitsList"></div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
 </main>
 
 <div id="toastContainer"></div>
@@ -50,6 +95,8 @@ $base = rtrim(BASE_URL, '/'); // '' = relativní cesty
 <script src="<?= htmlspecialchars($base, ENT_QUOTES, 'UTF-8') ?>/vendor/dropzone/dropzone.min.js"></script>
 <script src="<?= htmlspecialchars($base, ENT_QUOTES, 'UTF-8') ?>/assets/js/api.js"></script>
 <script src="<?= htmlspecialchars($base, ENT_QUOTES, 'UTF-8') ?>/assets/js/ui.js"></script>
+<script src="<?= htmlspecialchars($base, ENT_QUOTES, 'UTF-8') ?>/assets/js/views/library.js"></script>
+<script src="<?= htmlspecialchars($base, ENT_QUOTES, 'UTF-8') ?>/assets/js/modals/unit.js"></script>
 <script src="<?= htmlspecialchars($base, ENT_QUOTES, 'UTF-8') ?>/assets/js/app.js"></script>
 </body>
 </html>
