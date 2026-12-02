@@ -82,10 +82,34 @@ const Ui = {
 
             const modal = new bootstrap.Modal(wrap, { backdrop: 'static', keyboard: true });
             let confirmed = false;
+            let isShown = false;
+            let pendingHide = false;
+
+            // Bootstrap ignoruje hide() během zobrazovací animace, takže klik
+            // hned po otevření by se ztratil. Počkáme na shown.bs.modal.
+            const closeModal = () => {
+                if (isShown) {
+                    modal.hide();
+                } else {
+                    pendingHide = true;
+                }
+            };
+
+            wrap.addEventListener('shown.bs.modal', () => {
+                isShown = true;
+                if (pendingHide) {
+                    modal.hide();
+                }
+            });
 
             okBtn.addEventListener('click', () => {
                 confirmed = true;
-                modal.hide();
+                closeModal();
+            });
+
+            cancelBtn.addEventListener('click', () => {
+                confirmed = false;
+                closeModal();
             });
 
             wrap.addEventListener('hidden.bs.modal', () => {
