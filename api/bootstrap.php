@@ -170,14 +170,48 @@ function check_csrf(): void
 // ------------------------------------------------------------------
 
 /**
+ * Povolí jen uvedené HTTP metody (jinak 405 s hlavičkou Allow).
+ *
+ * @param string ...$methods např. require_method('GET', 'POST')
+ */
+function require_method(string ...$methods): void
+{
+    $allowed = array_map('strtoupper', $methods);
+    $current = strtoupper((string) ($_SERVER['REQUEST_METHOD'] ?? 'GET'));
+
+    if (!in_array($current, $allowed, true)) {
+        header('Allow: ' . implode(', ', $allowed));
+        json_err('Povolená metoda je ' . implode(', ', $allowed) . '.', 405);
+    }
+}
+
+/**
  * Povolí jen POST (jinak 405).
  */
 function require_post(): void
 {
-    if (($_SERVER['REQUEST_METHOD'] ?? 'GET') !== 'POST') {
-        header('Allow: POST');
-        json_err('Povolená metoda je pouze POST.', 405);
+    require_method('POST');
+}
+
+/**
+ * Přečte JSON tělo requestu (u POST/PUT/DELETE).
+ * Prázdné tělo = [], neplatný JSON = 400.
+ */
+function json_body(): array
+{
+    $raw = file_get_contents('php://input');
+
+    if ($raw === false || trim($raw) === '') {
+        return [];
     }
+
+    $data = json_decode($raw, true);
+
+    if (!is_array($data)) {
+        json_err('Neplatný JSON v těle requestu.', 400);
+    }
+
+    return $data;
 }
 
 /**
