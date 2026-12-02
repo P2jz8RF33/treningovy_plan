@@ -1,0 +1,203 @@
+<?php
+/**
+ * API bootstrap – společný základ pro všechny /api/*.php endpointy.
+ *
+ * Co dělá:
+ *  - načte config
+ *  - spustí session a nastaví $_SESSION['user_id'] (zatím single-user = 1)
+ *  - poskytne PDO připojení (db())
+ *  - JSON helpery (json_ok / json_err)
+ *  - CSRF ochranu (csrf_token / check_csrf)
+ *  - kontrolu metody (require_post) a aktuálního uživatele (current_user_id)
+ *
+ * Použití v endpointu:
+ *   require_once __DIR__ . '/bootstrap.php';
+ *   require_post();
+ *   check_csrf();
+ *   json_ok(['neco' => 1]);
+ *
+ * Přímé otevření /api/bootstrap.php?action=csrf vrací JSON s CSRF tokenem
+ * (používá frontend při inicializaci).
+ */
+
+declare(strict_types=1);
+
+require_once __DIR__ . '/../config/config.php';
+
+// ------------------------------------------------------------------
+// Chyby nikdy nesmí rozbít JSON odpověď (žádné HTML warningy)
+// ------------------------------------------------------------------
+error_reporting(E_ALL);
+ini_set('display_errors', '0');
+ini_set('log_errors', '1');
+
+// ------------------------------------------------------------------
+// Session
+// ------------------------------------------------------------------
+if (session_status() === PHP_SESSION_NONE) {
+    $isHttps = (!empty($_SERVER['HTTPS']) && strtolower((string) $_SERVER['HTTPS']) !== 'off')
+        || (($_SERVER['SERVER_PORT'] ?? '') === '443');
+
+    session_set_cookie_params([
+        'lifetime' => 0,
+        'path'     => '/',
+        'httponly' => true,
+        'secure'   => $isHttps,
+        'samesite' => 'Lax',
+    ]);
+    session_start();
+}
+
+// Zatím single-user: když v session není uživatel, dosadíme 1.
+// Celý kód ale pracuje s user_id, takže přihlášení půjde doplnit později.
+if (!isset($_SESSION['user_id'])) {
+    $_SESSION['user_id'] = 1;
+}
+
+// ------------------------------------------------------------------
+// PDO – lazy singleton
+// ------------------------------------------------------------------
+function db(): PDO
+{
+    static $pdo = null;
+
+    if ($pdo instanceof PDO) {
+        return $pdo;
+    }
+
+    $dsn = 'mysql:host=' . DB_HOST . ';dbname=' . DB_NAME . ';charset=' . DB_CHARSET;
+
+    $pdo = new PDO($dsn, DB_USER, DB_PASS, [
+        PDO::ATTR_ERRMODE            => PDO::ERRMODE_EXCEPTION,
+        PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC,
+        PDO::ATTR_EMULATE_PREPARES   => false, // skutečné prepared statements
+    ]);
+
+    return $pdo;
+}
+
+// ------------------------------------------------------------------
+// JSON helpery
+// ------------------------------------------------------------------
+
+/**
+ * Úspěšná odpověď: {"ok":true,"data":...} + exit
+ *
+ * @param mixed $data
+ */
+function json_ok($data = []): void
+{
+    http_response_code(200);
+    header('Content-Type: application/json; charset=utf-8');
+    echo json_encode(
+        ['ok' => true, 'data' => $data],
+        JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES
+    );
+    exit;
+}
+
+/**
+ * Chybová odpověď: {"ok":false,"error":"..."} + exit
+ */
+function json_err(string $msg, int $code = 400): void
+{
+    http_response_code($code);
+    header('Content-Type: application/json; charset=utf-8');
+    echo json_encode(
+        ['ok' => false, 'error' => $msg],
+        JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES
+    );
+    exit;
+}
+
+// Neodchycená výjimka (např. DB nedostupná) = JSON 500, ne HTML stránka
+set_exception_handler(static function (Throwable $e): void {
+    error_log('[API] ' . $e->getMessage() . ' in ' . $e->getFile() . ':' . $e->getLine());
+
+    $host = (string) ($_SERVER['SERVER_NAME'] ?? '');
+    $isLocal = in_array($host, ['localhost', '127.0.0.1', '::1', '[::1]'], true);
+
+    json_err(
+        $isLocal ? 'Chyba serveru: ' . $e->getMessage() : 'Chyba serveru.',
+        500
+    );
+});
+
+// ------------------------------------------------------------------
+// CSRF
+// ------------------------------------------------------------------
+
+/**
+ * Vrátí CSRF token, případně ho vygeneruje a uloží do session.
+ */
+function csrf_token(): string
+{
+    if (!isset($_SESSION['csrf_token']) || !is_string($_SESSION['csrf_token']) || $_SESSION['csrf_token'] === '') {
+        $_SESSION['csrf_token'] = bin2hex(random_bytes(32));
+    }
+
+    return $_SESSION['csrf_token'];
+}
+
+/**
+ * Ověří hlavičku X-CSRF-Token proti hodnotě v session.
+ * Při neúspěchu ukončí request s 403.
+ */
+function check_csrf(): void
+{
+    $sent = '';
+
+    if (isset($_SERVER['HTTP_X_CSRF_TOKEN']) && is_string($_SERVER['HTTP_X_CSRF_TOKEN'])) {
+        $sent = $_SERVER['HTTP_X_CSRF_TOKEN'];
+    } elseif (function_exists('getallheaders')) {
+        foreach (getallheaders() as $name => $value) {
+            if (strcasecmp((string) $name, 'X-CSRF-Token') === 0) {
+                $sent = (string) $value;
+                break;
+            }
+        }
+    }
+
+    $expected = $_SESSION['csrf_token'] ?? '';
+
+    if (!is_string($expected) || $expected === '' || $sent === '' || !hash_equals($expected, $sent)) {
+        json_err('Neplatný CSRF token. Obnov stránku a zkus to znovu.', 403);
+    }
+}
+
+// ------------------------------------------------------------------
+// Metoda / uživatel
+// ------------------------------------------------------------------
+
+/**
+ * Povolí jen POST (jinak 405).
+ */
+function require_post(): void
+{
+    if (($_SERVER['REQUEST_METHOD'] ?? 'GET') !== 'POST') {
+        header('Allow: POST');
+        json_err('Povolená metoda je pouze POST.', 405);
+    }
+}
+
+/**
+ * ID přihlášeného uživatele (zatím vždy 1).
+ */
+function current_user_id(): int
+{
+    return (int) ($_SESSION['user_id'] ?? 1);
+}
+
+// ------------------------------------------------------------------
+// Přímý přístup na /api/bootstrap.php?action=csrf
+// (když je soubor pouze includován, tato část se nespustí)
+// ------------------------------------------------------------------
+if (basename((string) ($_SERVER['SCRIPT_FILENAME'] ?? '')) === 'bootstrap.php') {
+    $action = $_GET['action'] ?? '';
+
+    if ($action === 'csrf') {
+        json_ok(['csrf' => csrf_token()]);
+    }
+
+    json_err('Neznámá akce.', 400);
+}
