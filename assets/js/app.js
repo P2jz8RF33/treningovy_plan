@@ -5,6 +5,9 @@
  * Plány: App.loadPlans() načte GET /api/plans.php, naplní dropdown a vybere
  * výchozí plán (is_default) nebo první v seznamu. App.selectPlan(id) přepne
  * aktuální plán; tlačítka v navbaru volají setDefaultPlan() / deletePlan().
+ *
+ * Kalendář: App.refreshCalendar() překreslí views/calendar.js pro currentPlanId.
+ * Volá se po výběru plánu, po smazání a při každém vstupu na #/kalendar.
  */
 const App = {
     routes: {
@@ -44,6 +47,11 @@ const App = {
         });
 
         this.setActiveMenu(hash);
+
+        // kalendář se kreslí při každém vstupu na #/kalendar (start i návrat z knihovny)
+        if (hash === '#/kalendar') {
+            this.refreshCalendar();
+        }
 
         // knihovna jednotek se načítá až při vstupu na #/treninky
         if (hash === '#/treninky' && typeof Library !== 'undefined') {
@@ -146,10 +154,10 @@ const App = {
         return plan;
     },
 
-    /** Kalendář zatím nemá vlastní view modul – hook pro další fázi. */
+    /** Překreslí kalendář pro aktuální plán (pokud je views/calendar.js načtený). */
     refreshCalendar() {
         if (typeof Calendar !== 'undefined' && typeof Calendar.render === 'function') {
-            Calendar.render(this.currentPlan());
+            Calendar.render(this.currentPlanId);
         }
     },
 

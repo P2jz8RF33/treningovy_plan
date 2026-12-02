@@ -98,6 +98,78 @@ body {
     box-shadow: inset 0 0 0 1px #0d6efd;
 }
 
+/* ---------- kalendář: měsíce, buňky, agenda ---------- */
+.calendar-months {
+    display: flex;
+    flex-direction: column;
+    gap: 1rem;
+}
+
+.calendar-month-title {
+    font-size: .95rem;
+    letter-spacing: .01em;
+}
+
+/* buňka dne je <button>, aby byla přístupná a připravená na klik (fáze 13) */
+button.calendar-day {
+    display: flex;
+    flex-direction: column;
+    gap: .25rem;
+    width: 100%;
+    color: inherit;
+    font-family: inherit;
+    text-align: left;
+    cursor: pointer;
+    transition: border-color .12s ease, box-shadow .12s ease, background-color .12s ease;
+}
+
+button.calendar-day:not(:disabled):hover {
+    border-color: #0d6efd;
+    box-shadow: 0 .125rem .5rem rgba(13, 110, 253, .15);
+}
+
+/* dny mimo rozsah plánu – šedé, neklikatelné */
+.calendar-day:disabled,
+.calendar-day.is-out-of-range {
+    color: #adb5bd;
+    background-color: #f1f3f5;
+    border-color: #e9ecef;
+    opacity: 1;
+    cursor: default;
+}
+
+.calendar-day-num {
+    font-size: .85rem;
+    font-weight: 600;
+    line-height: 1.1;
+}
+
+.calendar-day.is-today .calendar-day-num {
+    color: #0d6efd;
+    font-weight: 700;
+}
+
+/* prostor pro ikony tréninků (fáze 13) */
+.calendar-day-body {
+    flex: 1 1 auto;
+    display: flex;
+    flex-wrap: wrap;
+    align-content: flex-start;
+    gap: .2rem;
+    min-height: 1rem;
+    font-size: .75rem;
+}
+
+.calendar-empty {
+    border-style: dashed;
+}
+
+/* agenda vpravo zůstává přilepená pod navbar */
+.calendar-agenda {
+    position: sticky;
+    top: 4.75rem;
+}
+
 /* ---------- knihovna: seznam jednotek ---------- */
 #unitsList {
     max-height: calc(100vh - 17rem);
