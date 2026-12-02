@@ -11,10 +11,10 @@ declare(strict_types=1);
 // ------------------------------------------------------------------
 // Databáze
 // ------------------------------------------------------------------
-define('DB_HOST', 'localhost');       // TODO: doplň
-define('DB_NAME', 'treningovy_plan'); // TODO: doplň
-define('DB_USER', 'root');            // TODO: doplň
-define('DB_PASS', '');                // TODO: doplň
+define('DB_HOST', '127.0.0.1');
+define('DB_NAME', 'knoppcz10');
+define('DB_USER', 'knoppcz011');
+define('DB_PASS', 'U9h7TbxJ');
 define('DB_CHARSET', 'utf8mb4');
 
 // ------------------------------------------------------------------
