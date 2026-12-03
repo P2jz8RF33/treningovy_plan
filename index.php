@@ -160,6 +160,39 @@ $base = rtrim(BASE_URL, '/'); // '' = relativní cesty
     </div>
 </div>
 
+<!-- modal opakování (fáze 14) – markup drží index.php, plní ho assets/js/modals/series.js -->
+<div class="modal fade" id="repeatModal" tabindex="-1" aria-labelledby="repeatModalTitle" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content">
+            <form class="needs-validation" novalidate>
+                <div class="modal-header">
+                    <h5 class="modal-title" id="repeatModalTitle">Opakovat trénink</h5>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Zavřít"></button>
+                </div>
+                <div class="modal-body">
+                    <div class="alert alert-danger d-none" data-role="error" role="alert"></div>
+                    <p class="mb-3">
+                        <span class="text-muted small d-block">Trénink</span>
+                        <strong data-role="training-name"></strong>
+                    </p>
+                    <label class="form-label" for="repeatEveryN">Opakovat každých</label>
+                    <div class="input-group has-validation">
+                        <input type="number" class="form-control" id="repeatEveryN" name="every_n_days"
+                               min="1" max="365" step="1" value="7" required>
+                        <span class="input-group-text">dní</span>
+                        <div class="invalid-feedback">Zadej počet dní (1–365).</div>
+                    </div>
+                    <p class="form-text mb-0" data-role="info"></p>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-light" data-bs-dismiss="modal">Zrušit</button>
+                    <button type="submit" class="btn btn-primary" data-action="repeat-save">Vytvořit řadu</button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+
 <div id="toastContainer"></div>
 
 <script>
@@ -176,6 +209,7 @@ $base = rtrim(BASE_URL, '/'); // '' = relativní cesty
 <script src="<?= htmlspecialchars($base, ENT_QUOTES, 'UTF-8') ?>/assets/js/modals/training.js"></script>
 <script src="<?= htmlspecialchars($base, ENT_QUOTES, 'UTF-8') ?>/assets/js/modals/plan.js"></script>
 <script src="<?= htmlspecialchars($base, ENT_QUOTES, 'UTF-8') ?>/assets/js/modals/day.js"></script>
+<script src="<?= htmlspecialchars($base, ENT_QUOTES, 'UTF-8') ?>/assets/js/modals/series.js"></script>
 <script src="<?= htmlspecialchars($base, ENT_QUOTES, 'UTF-8') ?>/assets/js/app.js"></script>
 </body>
 </html>

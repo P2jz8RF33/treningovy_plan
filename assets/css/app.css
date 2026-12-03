@@ -264,6 +264,21 @@ button.calendar-day:not(:disabled):hover {
     margin-bottom: .25rem;
 }
 
+/* badge „V řadě (pozice X/N)“ (fáze 14) */
+.day-training-series-badge {
+    font-size: .7rem;
+    font-weight: 500;
+    color: #4c1d95;
+    background-color: #ede9fe;
+    border: 1px solid #ddd6fe;
+}
+
+.day-training-footer {
+    display: flex;
+    flex-wrap: wrap;
+    gap: .35rem;
+}
+
 .day-training-items {
     margin: 0 0 .35rem;
     padding: 0;
@@ -304,7 +319,8 @@ button.calendar-day:not(:disabled):hover {
     color: #6c757d;
 }
 
-.day-training-gpx {
+.day-training-gpx,
+.day-training-repeat {
     --bs-btn-padding-y: .15rem;
     --bs-btn-padding-x: .4rem;
     --bs-btn-line-height: 1;

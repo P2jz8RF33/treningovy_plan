@@ -8,13 +8,19 @@
  *     náhled položek z GET /api/training_items.php) -> POST /api/day_trainings.php
  *   - ✏️ editace názvu a HODNOT položek (PUT ?action=items + PUT název);
  *     položky se nepřidávají ani neodebírají, mění se jen jejich hodnoty
- *   - 🗑 smazání (DELETE = soft delete); mazání celé série přijde ve fázi 14
+ *   - člen řady (series_id) nabízí „Změnit jen tento“ i „Změnit v celé řadě“
+ *     (PUT /api/day_training_series.php?action=series, fáze 14)
+ *   - 🔁 „Opakovat“ = rozkopírování na další dny (SeriesModal -> POST
+ *     /api/day_training_series.php); členovi řady se tlačítko nenabízí
+ *   - 🗑 smazání (DELETE = soft delete); u člena řady volba „jen tento“ /
+ *     „celou řadu“ (DELETE /api/day_training_series.php?series_id=UUID)
  *   - „Splněno“ = PUT ?action=completed
  *
  * Po každé změně se obnoví karty dne a překreslí kalendář (barvy + ikony).
  *
  * Markup hlavního modalu drží index.php (#dayModal), vnořené modaly
- * (#pickTrainingModal, #editDayTrainingModal) si staví DayModal sám.
+ * (#pickTrainingModal, #editDayTrainingModal, #deleteSeriesChoiceModal)
+ * si staví DayModal sám; #repeatModal patří SeriesModal (taky z index.php).
  * Data se do DOM vkládají přes textContent, nikdy přes innerHTML.
  */
 const DayModal = {
@@ -36,6 +42,9 @@ const DayModal = {
     editModal: null,
     editForm: null,
 
+    deleteEl: null,
+    deleteModal: null,
+
     initialized: false,
 
     /** Den, který je právě otevřený (null = neznámý, např. bez plánu). */
@@ -47,10 +56,17 @@ const DayModal = {
     /** Šablona v editaci (null = edit modal není otevřený). */
     editTraining: null,
 
+    /** Rozsah ukládání editace: 'one' (jen tento den) / 'series' (celá řada). */
+    editScope: 'one',
+
+    /** Trénink, u kterého se rozhoduje „jen tento“ / „celou řadu“. */
+    deleteTraining: null,
+
     busyList: false,
     busyPick: false,
     busyInsert: false,
     busyEdit: false,
+    busyDelete: false,
 
     /** Jednorázová inicializace – napojí markup z index.php a vnořené modaly. */
     init() {
@@ -86,6 +102,7 @@ const DayModal = {
 
         this.initPicker();
         this.initEdit();
+        this.initDeleteChoice();
 
         this.initialized = true;
     },
@@ -299,18 +316,27 @@ const DayModal = {
         done.append(checkbox, label);
         card.append(header, done);
 
-        // --- série (celou řadu řeší až fáze 14) ---
+        // --- série (fáze 14): badge s pozicí v řadě ---
         if (training.series_id) {
             const series = document.createElement('div');
-            series.className = 'day-training-series small text-muted';
-            series.textContent = 'Série ' + (training.series_position || 1) + '/'
-                + (training.series_length || '?');
+            series.className = 'day-training-series';
+
+            const badge = document.createElement('span');
+            badge.className = 'badge day-training-series-badge';
+            badge.textContent = 'V řadě (pozice ' + (training.series_position || 1) + '/'
+                + (training.series_length || '?') + ')';
+
+            series.appendChild(badge);
             card.appendChild(series);
         }
 
         card.appendChild(this.buildItems(training));
 
-        // --- GPX (napojení přijde ve fázi 15) ---
+        // --- patička: GPX placeholder + „Opakovat“ ---
+        const footer = document.createElement('div');
+        footer.className = 'day-training-footer';
+
+        // GPX (napojení přijde ve fázi 15)
         const gpx = document.createElement('button');
         gpx.type = 'button';
         gpx.className = 'btn btn-sm btn-light day-training-gpx';
@@ -321,9 +347,32 @@ const DayModal = {
         clip.className = 'bi bi-paperclip';
 
         gpx.append(clip, document.createTextNode(' GPX'));
-        card.appendChild(gpx);
+        footer.appendChild(gpx);
+
+        // člen řady by založil druhou řadu – tlačítko se mu nenabízí
+        if (!training.series_id) {
+            footer.appendChild(this.repeatButton());
+        }
+
+        card.appendChild(footer);
 
         return card;
+    },
+
+    /** Tlačítko „Opakovat“ (otevře SeriesModal s volbou intervalu). */
+    repeatButton() {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'btn btn-sm btn-light day-training-repeat';
+        btn.dataset.action = 'repeat';
+        btn.title = 'Opakovat každých N dní do konce plánu';
+
+        const icon = document.createElement('i');
+        icon.className = 'bi bi-arrow-repeat';
+
+        btn.append(icon, document.createTextNode(' Opakovat'));
+
+        return btn;
     },
 
     /** Seznam položek tréninku (ikona, název, vzdálenost · čas, poznámka). */
@@ -443,7 +492,19 @@ const DayModal = {
             this.openEdit(training);
         } else if (btn.dataset.action === 'delete') {
             this.removeTraining(training);
+        } else if (btn.dataset.action === 'repeat') {
+            this.openRepeat(training);
         }
+    },
+
+    /** Otevře opakování tréninku (modal drží a obsluhuje SeriesModal). */
+    openRepeat(training) {
+        if (typeof SeriesModal === 'undefined' || typeof SeriesModal.open !== 'function') {
+            this.showError('Opakování není dostupné – obnov prosím stránku.');
+            return;
+        }
+
+        SeriesModal.open(training);
     },
 
     /** Přepnutí checkboxu „Splněno“ (PUT ?action=completed). */
@@ -496,30 +557,186 @@ const DayModal = {
         }
     },
 
-    /** Smazání tréninku (soft delete) s potvrzením a upozorněním na sérii. */
+    /**
+     * Smazání tréninku: bez řady potvrzení (Ui.confirm), u člena řady nabídka
+     * „Smazat jen tento“ / „Smazat celou řadu“ (#deleteSeriesChoiceModal).
+     */
     async removeTraining(training) {
-        const message = training.series_id
-            ? '„' + training.name + '“ je součástí série ('
-                + (training.series_position || 1) + '/' + (training.series_length || '?')
-                + '). Smazat jen tento trénink? Mazání celé řady přidá fáze 14.'
-            : 'Smazat trénink „' + training.name + '“?';
+        if (training.series_id) {
+            this.openDeleteChoice(training);
+            return;
+        }
 
-        const ok = await Ui.confirm(message, 'Smazat');
+        const ok = await Ui.confirm('Smazat trénink „' + training.name + '“?', 'Smazat');
 
         if (!ok) {
             return;
         }
 
-        try {
-            await Api.delete('/api/day_trainings.php?id=' + training.id);
-            Ui.toast('Trénink smazán.');
-        } catch (e) {
-            this.showError(e.message);
+        await this.deleteOne(training);
+    },
+
+    /** Soft delete jednoho tréninku + obnovení karet a kalendáře. */
+    async deleteOne(training) {
+        if (this.busyDelete) {
             return;
         }
 
+        this.busyDelete = true;
+
+        try {
+            await Api.delete('/api/day_trainings.php?id=' + training.id);
+            Ui.toast('Trénink smazán.');
+            this.closeDeleteChoice();
+        } catch (e) {
+            this.busyDelete = false;
+            this.showDeleteError('Smazání selhalo: ' + e.message);
+            return;
+        }
+
+        this.busyDelete = false;
         await this.loadTrainings();
         this.refreshCalendar();
+    },
+
+    /** Soft delete všech aktivních členů řady. */
+    async deleteWholeSeries(training) {
+        if (this.busyDelete) {
+            return;
+        }
+
+        if (typeof SeriesModal === 'undefined' || typeof SeriesModal.remove !== 'function') {
+            this.showDeleteError('Mazání řady není dostupné – obnov prosím stránku.');
+            return;
+        }
+
+        this.busyDelete = true;
+
+        try {
+            const data = await SeriesModal.remove(training.series_id);
+            const deleted = data && data.deleted ? data.deleted : null;
+
+            Ui.toast('Smazána celá řada' + (deleted ? ' (' + deleted + ' tréninků).' : '.'));
+            this.closeDeleteChoice();
+        } catch (e) {
+            this.busyDelete = false;
+            this.showDeleteError('Smazání řady selhalo: ' + e.message);
+            return;
+        }
+
+        this.busyDelete = false;
+        await this.loadTrainings();
+        this.refreshCalendar();
+    },
+
+    /* ---------------- mazání člena řady (vnořený modal) ---------------- */
+
+    /** Postaví #deleteSeriesChoiceModal a napojí volby mazání. */
+    initDeleteChoice() {
+        const wrap = document.createElement('div');
+        wrap.className = 'modal fade';
+        wrap.id = 'deleteSeriesChoiceModal';
+        wrap.tabIndex = -1;
+        wrap.setAttribute('aria-hidden', 'true');
+        wrap.innerHTML = DayModal.markupDeleteChoice();
+        document.body.appendChild(wrap);
+
+        this.deleteEl = wrap;
+        this.deleteModal = new bootstrap.Modal(wrap);
+        wrap.addEventListener('click', (e) => this.onDeleteChoiceClick(e));
+    },
+
+    /** HTML volby „jen tento“ / „celou řadu“ (u člena řady). */
+    markupDeleteChoice() {
+        return [
+            '<div class="modal-dialog modal-dialog-centered modal-sm">',
+            '  <div class="modal-content">',
+            '    <div class="modal-header">',
+            '      <h5 class="modal-title">Smazat trénink</h5>',
+            '      <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Zavřít"></button>',
+            '    </div>',
+            '    <div class="modal-body">',
+            '      <div class="alert alert-danger d-none" data-role="error" role="alert"></div>',
+            '      <p class="mb-2"><strong data-role="training-name"></strong></p>',
+            '      <p class="text-muted small mb-0" data-role="series-info"></p>',
+            '    </div>',
+            '    <div class="modal-footer d-grid gap-2">',
+            '      <button type="button" class="btn btn-outline-danger" data-action="delete-one">Smazat jen tento</button>',
+            '      <button type="button" class="btn btn-danger" data-action="delete-series">Smazat celou řadu</button>',
+            '      <button type="button" class="btn btn-light" data-bs-dismiss="modal">Zrušit</button>',
+            '    </div>',
+            '  </div>',
+            '</div>'
+        ].join('');
+    },
+
+    /** Otevře volbu mazání pro člena řady. */
+    openDeleteChoice(training) {
+        this.init();
+
+        if (!this.deleteEl) {
+            return;
+        }
+
+        const name = this.deleteEl.querySelector('[data-role="training-name"]');
+        const info = this.deleteEl.querySelector('[data-role="series-info"]');
+        const error = this.deleteEl.querySelector('[data-role="error"]');
+
+        this.deleteTraining = training;
+
+        if (name) {
+            name.textContent = training.name;
+        }
+
+        if (info) {
+            info.textContent = 'Trénink je součástí řady (pozice '
+                + (training.series_position || 1) + '/' + (training.series_length || '?')
+                + '). Volba „celou řadu“ smaže všechny tréninky řady.';
+        }
+
+        if (error) {
+            error.textContent = '';
+            error.classList.add('d-none');
+        }
+
+        this.deleteModal.show();
+    },
+
+    /** Zavře volbu mazání (po úspěšném smazání). */
+    closeDeleteChoice() {
+        if (this.deleteModal && this.deleteEl && this.deleteEl.classList.contains('show')) {
+            this.deleteModal.hide();
+        }
+
+        this.deleteTraining = null;
+    },
+
+    /** Klik na „Smazat jen tento“ / „Smazat celou řadu“. */
+    onDeleteChoiceClick(e) {
+        const btn = e.target.closest('button[data-action]');
+
+        if (!btn || btn.disabled || !this.deleteTraining) {
+            return;
+        }
+
+        if (btn.dataset.action === 'delete-one') {
+            this.deleteOne(this.deleteTraining);
+        } else if (btn.dataset.action === 'delete-series') {
+            this.deleteWholeSeries(this.deleteTraining);
+        }
+    },
+
+    /** Chyba uvnitř volby mazání (hlavní modal je pod ní). */
+    showDeleteError(message) {
+        const error = this.deleteEl ? this.deleteEl.querySelector('[data-role="error"]') : null;
+
+        if (!error) {
+            this.showError(message);
+            return;
+        }
+
+        error.textContent = String(message || '');
+        error.classList.remove('d-none');
     },
 
     /** Překreslí kalendář, aby barvy a ikony dnů odpovídaly datům. */
@@ -855,7 +1072,23 @@ const DayModal = {
 
         this.editForm.addEventListener('submit', (e) => {
             e.preventDefault();
-            this.saveEdit();
+            this.saveEdit(this.editScope);
+        });
+
+        // klik na tlačítko určuje rozsah („jen tento“ / „celá řada“);
+        // click na type=submit proběhne dřív než submit, takže scope je připravený
+        this.editForm.addEventListener('click', (e) => {
+            const btn = e.target.closest('button[data-action]');
+
+            if (!btn) {
+                return;
+            }
+
+            if (btn.dataset.action === 'save-series') {
+                this.editScope = 'series';
+            } else if (btn.dataset.action === 'save-one') {
+                this.editScope = 'one';
+            }
         });
     },
 
@@ -877,11 +1110,15 @@ const DayModal = {
             '        </div>',
             '        <p class="form-text">Položky se nedají přidávat ani odebírat – uprav jen jejich hodnoty.</p>',
             '        <div id="dayTrainingEditItems"></div>',
+            '        <p class="form-text mb-0 d-none" data-role="series-note"></p>',
             '        <div class="alert alert-danger d-none mt-3 mb-0" data-role="error" role="alert"></div>',
             '      </div>',
             '      <div class="modal-footer">',
-            '        <button type="button" class="btn btn-light" data-bs-dismiss="modal">Zrušit</button>',
-            '        <button type="submit" class="btn btn-primary">Uložit</button>',
+            '        <button type="button" class="btn btn-light me-auto" data-bs-dismiss="modal">Zrušit</button>',
+            '        <button type="submit" class="btn btn-primary" data-action="save-one">Uložit</button>',
+            '        <button type="submit" class="btn btn-outline-primary d-none" data-action="save-series">',
+            '          <i class="bi bi-collection"></i> Změnit v celé řadě',
+            '        </button>',
             '      </div>',
             '    </form>',
             '  </div>',
@@ -895,7 +1132,10 @@ const DayModal = {
             name: this.editEl.querySelector('[name="name"]'),
             items: this.editEl.querySelector('#dayTrainingEditItems'),
             error: this.editEl.querySelector('[data-role="error"]'),
-            submit: this.editEl.querySelector('[type="submit"]'),
+            submit: this.editEl.querySelector('[data-action="save-one"]'),
+            saveOne: this.editEl.querySelector('[data-action="save-one"]'),
+            saveSeries: this.editEl.querySelector('[data-action="save-series"]'),
+            seriesNote: this.editEl.querySelector('[data-role="series-note"]'),
             title: this.editEl.querySelector('.modal-title')
         };
     },
@@ -909,12 +1149,30 @@ const DayModal = {
         }
 
         const f = this.editFields();
+        const inSeries = Boolean(training.series_id);
 
         this.editTraining = training;
+        this.editScope = 'one';
         f.title.textContent = 'Upravit trénink';
         f.name.value = training.name;
         f.error.classList.add('d-none');
         f.error.textContent = '';
+
+        // mimo řadu jediné „Uložit“, v řadě volba „jen tento“ / „celá řada“
+        f.saveOne.textContent = inSeries ? 'Změnit jen tento' : 'Uložit';
+
+        if (f.saveSeries) {
+            f.saveSeries.classList.toggle('d-none', !inSeries);
+        }
+
+        if (f.seriesNote) {
+            f.seriesNote.classList.toggle('d-none', !inSeries);
+            f.seriesNote.textContent = inSeries
+                ? 'Trénink je součástí řady (pozice ' + (training.series_position || 1)
+                    + '/' + (training.series_length || '?') + '). „Změnit v celé řadě“ přepíše'
+                    + ' název i hodnoty položek všem členům řady, i ručně upraveným.'
+                : '';
+        }
 
         this.renderEditItems(training);
         this.editForm.classList.remove('was-validated');
@@ -1047,8 +1305,10 @@ const DayModal = {
     /**
      * Uloží hodnoty položek (PUT ?action=items) a název (PUT ?id=N).
      * Skladba položek se nemění – API ani neumožňuje přidání/odebrání.
+     *
+     * @param {string} scope 'one' = jen tento den, 'series' = celá řada
      */
-    async saveEdit() {
+    async saveEdit(scope = 'one') {
         if (this.busyEdit || !this.editTraining) {
             return;
         }
@@ -1069,6 +1329,12 @@ const DayModal = {
         const name = f.name.value.trim();
 
         if (name === '') {
+            return;
+        }
+
+        // hromadná editace má vlastní endpoint a vlastní potvrzení
+        if (scope === 'series' && this.editTraining.series_id) {
+            await this.saveEditSeries(name, items);
             return;
         }
 
@@ -1105,6 +1371,78 @@ const DayModal = {
         } finally {
             this.busyEdit = false;
             f.submit.disabled = false;
+
+            if (f.saveSeries) {
+                f.saveSeries.disabled = false;
+            }
+        }
+    },
+
+    /**
+     * Hromadná editace řady (PUT /api/day_training_series.php?action=series).
+     * Přepíše název i hodnoty položek všem aktivním členům řady – i těm ručně
+     * upraveným – proto se před odesláním ptáme (Ui.confirm).
+     *
+     * @param {string} name název z formuláře
+     * @param {Array} items hodnoty položek z formuláře
+     */
+    async saveEditSeries(name, items) {
+        const training = this.editTraining;
+        const f = this.editFields();
+
+        if (typeof SeriesModal === 'undefined' || typeof SeriesModal.update !== 'function') {
+            f.error.textContent = 'Hromadná editace není dostupná – obnov prosím stránku.';
+            f.error.classList.remove('d-none');
+
+            return;
+        }
+
+        const ok = await Ui.confirm(
+            'Přepíše i ručně upravené. Pokračovat?',
+            'Změnit v celé řadě'
+        );
+
+        if (!ok) {
+            return;
+        }
+
+        const payload = { name: name };
+
+        // prázdné pole items API odmítá (400), posílá se jen když něco je
+        if (items.length) {
+            payload.items = items;
+        }
+
+        this.busyEdit = true;
+        f.submit.disabled = true;
+
+        if (f.saveSeries) {
+            f.saveSeries.disabled = true;
+        }
+
+        f.error.classList.add('d-none');
+
+        try {
+            const data = await SeriesModal.update(training.series_id, payload);
+            const affected = data && data.affected ? data.affected : null;
+
+            Ui.toast('Řada upravena' + (affected ? ' (' + affected + ' tréninků).' : '.'));
+            this.editModal.hide();
+            await this.loadTrainings();
+            this.refreshCalendar();
+        } catch (e) {
+            f.error.textContent = e.message;
+            f.error.classList.remove('d-none');
+        } finally {
+            this.busyEdit = false;
+
+            if (f.submit.isConnected) {
+                f.submit.disabled = false;
+
+                if (f.saveSeries) {
+                    f.saveSeries.disabled = false;
+                }
+            }
         }
     },
 
