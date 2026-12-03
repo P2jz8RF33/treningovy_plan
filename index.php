@@ -135,6 +135,31 @@ $base = rtrim(BASE_URL, '/'); // '' = relativní cesty
     </div>
 </main>
 
+<!-- modal dne (fáze 13) – markup drží index.php, plní ho assets/js/modals/day.js -->
+<div class="modal fade" id="dayModal" tabindex="-1" aria-labelledby="dayModalTitle" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered modal-lg modal-dialog-scrollable">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title" id="dayModalTitle">Den</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Zavřít"></button>
+            </div>
+            <div class="modal-body">
+                <div class="alert alert-danger d-none" data-role="error" role="alert"></div>
+                <div id="dayTrainingsList"></div>
+                <p class="text-muted small text-center py-3 mb-0 d-none" id="dayTrainingsEmpty">
+                    Zatím žádný trénink – přidej ho tlačítkem níže.
+                </p>
+                <button type="button" class="btn btn-primary" id="btnAddDayTraining">
+                    <i class="bi bi-plus-lg"></i> Přidat trénink
+                </button>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-light" data-bs-dismiss="modal">Zavřít</button>
+            </div>
+        </div>
+    </div>
+</div>
+
 <div id="toastContainer"></div>
 
 <script>
@@ -150,6 +175,7 @@ $base = rtrim(BASE_URL, '/'); // '' = relativní cesty
 <script src="<?= htmlspecialchars($base, ENT_QUOTES, 'UTF-8') ?>/assets/js/modals/unit.js"></script>
 <script src="<?= htmlspecialchars($base, ENT_QUOTES, 'UTF-8') ?>/assets/js/modals/training.js"></script>
 <script src="<?= htmlspecialchars($base, ENT_QUOTES, 'UTF-8') ?>/assets/js/modals/plan.js"></script>
+<script src="<?= htmlspecialchars($base, ENT_QUOTES, 'UTF-8') ?>/assets/js/modals/day.js"></script>
 <script src="<?= htmlspecialchars($base, ENT_QUOTES, 'UTF-8') ?>/assets/js/app.js"></script>
 </body>
 </html>

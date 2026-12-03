@@ -8,15 +8,17 @@
  * Tréninky (fáze 11): GET /api/day_trainings.php?plan_id=N vrací pro každý
  * trénink datum, plan_day_id, is_completed a DISTINCT ikony sportů. Podle nich
  * buňka dne dostane stav (`data-state`, barva pozadí + rámečku), ikony sportů
- * (max. 3 + „+N“) a klik zavolá Calendar.openDay() – modal dne přijde ve fázi 13.
+ * (max. 3 + „+N“) a klik zavolá Calendar.openDay(), který otevře modal dne
+ * (fáze 13, assets/js/modals/day.js).
  *
  * Stavy buňky: `none` (žádný trénink), `done` (vše splněno), `pending`
  * (něco nesplněno, den ještě není pryč) a `missed` (něco nesplněno v minulosti).
  *
  * Názvy sportů k ikonám bere tooltip z číselníku GET /api/sport_types.php.
  *
- * Data o dnech (GET plan_days) se načítají tolerantně – endpoint zatím
- * neexistuje (404), takže plan_day_id bereme z prvního tréninku daného dne.
+ * Data o dnech (GET /api/plan_days.php) dávají plan_day_id i dnům bez tréninku,
+ * takže modal dne (fáze 13) umí vložit trénink i do prázdného dne. Když endpoint
+ * selže, mřížka se nakreslí dál a plan_day_id se bere z tréninků.
  *
  * Markup se staví celý v JS (index.php obsahuje jen prázdný #view-calendar),
  * stejně jako to dělají modaly.
@@ -48,6 +50,9 @@ const Calendar = {
 
     /** Tréninky seskupené podle data: "YYYY-MM-DD" -> { date, planDayId, trainings }. */
     trainingsByDate: new Map(),
+
+    /** Id dnů plánu podle data: "YYYY-MM-DD" -> plan_day_id (i pro dny bez tréninku). */
+    dayIdsByDate: new Map(),
 
     /** Číselník sportů (ikona -> název) pro tooltipy; načítá se jednou. */
     sports: [],
@@ -121,6 +126,7 @@ const Calendar = {
             this.days = [];
             this.dayTrainings = [];
             this.trainingsByDate = new Map();
+            this.dayIdsByDate = new Map();
 
             this.renderMessage('Zatím žádný plán', 'Vytvoř ho tlačítkem „Nový plán“ v horní liště.');
 
@@ -154,13 +160,14 @@ const Calendar = {
         this.days = days;
         this.dayTrainings = dayTrainings;
         this.trainingsByDate = this.groupTrainings(dayTrainings);
+        this.dayIdsByDate = this.buildDayIds(days);
 
         this.renderPlan(plan);
 
         return plan;
     },
 
-    /** Detaily dnů plánu (plan_days) – endpoint zatím neexistuje (404 -> []). */
+    /** Detaily dnů plánu (plan_days) – id dne se hodí i pro dny bez tréninku. */
     async loadDays(planId) {
         try {
             const data = await Api.get('/api/plan_days.php', { plan_id: planId });
@@ -238,6 +245,28 @@ const Calendar = {
             }
 
             map.set(date, bucket);
+        });
+
+        return map;
+    },
+
+    /**
+     * Mapa datum -> plan_day_id z GET /api/plan_days.php.
+     * Díky ní má i den bez tréninku svoje id a modal dne do něj umí vložit trénink.
+     *
+     * @param {Array} days [{id, date}, ...]
+     * @returns {Map<string, number>}
+     */
+    buildDayIds(days) {
+        const map = new Map();
+
+        (Array.isArray(days) ? days : []).forEach((day) => {
+            const date = String((day && day.date) || '');
+            const id = Number(day && day.id);
+
+            if (date && id > 0) {
+                map.set(date, id);
+            }
         });
 
         return map;
@@ -383,7 +412,7 @@ const Calendar = {
      * Jedna buňka dne.
      *
      * Buňka v rozsahu nese stav podle tréninků daného dne (`data-state`) a ikony
-     * sportů; klik na ni volá openDay() – modal dne dodá fáze 13.
+     * sportů; klik na ni otevře modal dne (DayModal) s tréninky daného dne.
      *
      * @param {Date} date
      * @param {Date} from   první den plánu
@@ -396,6 +425,11 @@ const Calendar = {
         const inRange = !otherMonth && date >= from && date <= to;
         const bucket = this.trainingsByDate.get(value) || null;
         const state = inRange ? this.dayState(bucket, value, todayIso) : 'none';
+
+        // plan_day_id bereme z tréninku, jinak z plan_days (prázdný den)
+        const planDayId = (bucket && bucket.planDayId !== null)
+            ? bucket.planDayId
+            : (this.dayIdsByDate.get(value) || null);
 
         const cell = document.createElement('button');
         cell.type = 'button';
@@ -437,8 +471,8 @@ const Calendar = {
         cell.append(number, content);
 
         if (inRange) {
-            // prázdný den (bez tréninku) nemá plan_day_id – modal si ho založí (fáze 13)
-            cell.addEventListener('click', () => this.openDay(bucket ? bucket.planDayId : null, value));
+            // i prázdný den má plan_day_id (plan_days), takže do něj jde vložit trénink
+            cell.addEventListener('click', () => this.openDay(planDayId, value));
         }
 
         return cell;
@@ -599,20 +633,24 @@ const Calendar = {
     },
 
     /**
-     * Klik na buňku dne – otevře modal dne (fáze 13).
-     * Zatím jen zaloguje data (Console.log) a označí vybranou buňku.
+     * Klik na buňku dne – označí ji jako vybranou a otevře modal dne (fáze 13).
      *
-     * @param {number|null} planDayId id dne plánu (null = den zatím nemá trénink)
+     * @param {number|null} planDayId id dne plánu (null = neznámé, dohledá se podle data)
      * @param {string} date           YYYY-MM-DD
-     * @returns {object} payload (pro testy a budoucí modal)
+     * @returns {object} payload (pro testy)
      */
     openDay(planDayId, date) {
         const value = String(date || '');
         const bucket = this.trainingsByDate.get(value) || null;
 
+        // prázdný den nemá trénink, ale plan_day_id z plan_days má
+        const dayId = (planDayId === null || planDayId === undefined || planDayId === '')
+            ? (this.dayIdsByDate.get(value) || null)
+            : Number(planDayId);
+
         const payload = {
             plan_id: this.plan ? this.plan.id : null,
-            plan_day_id: (planDayId === null || planDayId === undefined) ? null : Number(planDayId),
+            plan_day_id: dayId,
             date: value,
             trainings: bucket ? bucket.trainings.length : 0
         };
@@ -620,8 +658,9 @@ const Calendar = {
         this.selectedDate = value;
         this.highlightSelected();
 
-        // modal dne přijde ve fázi 13
-        console.log('Calendar.openDay', payload);
+        if (typeof DayModal !== 'undefined' && typeof DayModal.open === 'function') {
+            DayModal.open(dayId, value);
+        }
 
         return payload;
     },

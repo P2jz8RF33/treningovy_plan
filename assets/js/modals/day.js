@@ -1,0 +1,1163 @@
+/**
+ * DayModal – modal dne (fáze 13).
+ *
+ * Otevírá ho klik na den v kalendáři (Calendar.openDay) a spravuje tréninky
+ * jednoho dne plánu:
+ *   - karty tréninků dne (GET /api/day_trainings.php?plan_day_id=N) s položkami
+ *   - „+ Přidat trénink“ = vnořený výběr šablony (GET /api/trainings.php +
+ *     náhled položek z GET /api/training_items.php) -> POST /api/day_trainings.php
+ *   - ✏️ editace názvu a HODNOT položek (PUT ?action=items + PUT název);
+ *     položky se nepřidávají ani neodebírají, mění se jen jejich hodnoty
+ *   - 🗑 smazání (DELETE = soft delete); mazání celé série přijde ve fázi 14
+ *   - „Splněno“ = PUT ?action=completed
+ *
+ * Po každé změně se obnoví karty dne a překreslí kalendář (barvy + ikony).
+ *
+ * Markup hlavního modalu drží index.php (#dayModal), vnořené modaly
+ * (#pickTrainingModal, #editDayTrainingModal) si staví DayModal sám.
+ * Data se do DOM vkládají přes textContent, nikdy přes innerHTML.
+ */
+const DayModal = {
+    /** České názvy dnů podle Date.getDay() (0 = neděle). */
+    WEEKDAYS: ['Neděle', 'Pondělí', 'Úterý', 'Středa', 'Čtvrtek', 'Pátek', 'Sobota'],
+
+    /** Kolik položek šablony se ukáže v náhledu (zbytek = „…“). */
+    MAX_PREVIEW_ITEMS: 5,
+
+    el: null,
+    modal: null,
+    els: {},
+
+    pickEl: null,
+    pickModal: null,
+    pickList: null,
+
+    editEl: null,
+    editModal: null,
+    editForm: null,
+
+    initialized: false,
+
+    /** Den, který je právě otevřený (null = neznámý, např. bez plánu). */
+    planDayId: null,
+    date: '',
+    trainings: [],
+    templates: [],
+
+    /** Šablona v editaci (null = edit modal není otevřený). */
+    editTraining: null,
+
+    busyList: false,
+    busyPick: false,
+    busyInsert: false,
+    busyEdit: false,
+
+    /** Jednorázová inicializace – napojí markup z index.php a vnořené modaly. */
+    init() {
+        if (this.initialized) {
+            return;
+        }
+
+        const wrap = this.ensureMainModal();
+
+        if (!wrap) {
+            return;
+        }
+
+        this.el = wrap;
+        this.modal = new bootstrap.Modal(wrap);
+
+        this.els = {
+            title: wrap.querySelector('.modal-title'),
+            list: wrap.querySelector('#dayTrainingsList'),
+            empty: wrap.querySelector('#dayTrainingsEmpty'),
+            error: wrap.querySelector('[data-role="error"]'),
+            addBtn: wrap.querySelector('#btnAddDayTraining')
+        };
+
+        if (this.els.addBtn) {
+            this.els.addBtn.addEventListener('click', () => this.openPicker());
+        }
+
+        if (this.els.list) {
+            this.els.list.addEventListener('click', (e) => this.onListClick(e));
+            this.els.list.addEventListener('change', (e) => this.onListChange(e));
+        }
+
+        this.initPicker();
+        this.initEdit();
+
+        this.initialized = true;
+    },
+
+    /**
+     * Vrátí #dayModal z index.php; kdyby markup chyběl, postaví stejnou kostru.
+     */
+    ensureMainModal() {
+        const existing = document.getElementById('dayModal');
+
+        if (existing) {
+            return existing;
+        }
+
+        const wrap = document.createElement('div');
+        wrap.className = 'modal fade';
+        wrap.id = 'dayModal';
+        wrap.tabIndex = -1;
+        wrap.setAttribute('aria-hidden', 'true');
+        wrap.innerHTML = DayModal.markup();
+        document.body.appendChild(wrap);
+
+        return wrap;
+    },
+
+    /** Fallback kostra modalu (stejná jako #dayModal v index.php). */
+    markup() {
+        return [
+            '<div class="modal-dialog modal-dialog-centered modal-lg modal-dialog-scrollable">',
+            '  <div class="modal-content">',
+            '    <div class="modal-header">',
+            '      <h5 class="modal-title">Den</h5>',
+            '      <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Zavřít"></button>',
+            '    </div>',
+            '    <div class="modal-body">',
+            '      <div class="alert alert-danger d-none" data-role="error" role="alert"></div>',
+            '      <div id="dayTrainingsList"></div>',
+            '      <p class="text-muted small text-center py-3 mb-0 d-none" id="dayTrainingsEmpty">',
+            '        Zatím žádný trénink – přidej ho tlačítkem níže.',
+            '      </p>',
+            '      <button type="button" class="btn btn-primary" id="btnAddDayTraining">',
+            '        <i class="bi bi-plus-lg"></i> Přidat trénink',
+            '      </button>',
+            '    </div>',
+            '    <div class="modal-footer">',
+            '      <button type="button" class="btn btn-light" data-bs-dismiss="modal">Zavřít</button>',
+            '    </div>',
+            '  </div>',
+            '</div>'
+        ].join('');
+    },
+
+    /**
+     * Otevře modal pro konkrétní den a načte jeho tréninky.
+     *
+     * @param {number|null} planDayId id dne plánu (null = den neznámý)
+     * @param {string} date           YYYY-MM-DD
+     * @returns {Promise<Array>} načtené tréninky dne
+     */
+    async open(planDayId, date) {
+        this.init();
+
+        if (!this.el) {
+            Ui.toast('Modal dne se nepodařilo otevřít.', 'danger');
+            return [];
+        }
+
+        this.planDayId = (planDayId === null || planDayId === undefined || planDayId === '')
+            ? null
+            : Number(planDayId);
+        this.date = String(date || '');
+        this.trainings = [];
+
+        this.setTitle(this.date);
+        this.hideError();
+        this.renderTrainings();
+        this.modal.show();
+
+        await this.loadTrainings();
+
+        return this.trainings;
+    },
+
+    /** Hlavička modalu: „Pondělí 5. 10. 2026“. */
+    setTitle(date) {
+        if (this.els.title) {
+            this.els.title.textContent = this.titleText(date);
+        }
+    },
+
+    /** „2026-10-05“ -> „Pondělí 5. 10. 2026“; neplatné datum -> „Den“. */
+    titleText(date) {
+        const parsed = this.parseDate(date);
+
+        if (!parsed) {
+            return 'Den';
+        }
+
+        return this.WEEKDAYS[parsed.getDay()] + ' ' + Ui.fmtDate(date);
+    },
+
+    /** „YYYY-MM-DD“ -> Date (lokálně, bez posunu časového pásma); jinak null. */
+    parseDate(value) {
+        const match = String(value || '').match(/^(\d{4})-(\d{2})-(\d{2})/);
+
+        return match ? new Date(Number(match[1]), Number(match[2]) - 1, Number(match[3])) : null;
+    },
+
+    /** Načte tréninky otevřeného dne (včetně položek a souborů). */
+    async loadTrainings() {
+        const dayId = this.planDayId;
+
+        if (dayId === null) {
+            this.trainings = [];
+            this.renderTrainings();
+
+            return this.trainings;
+        }
+
+        this.busyList = true;
+        Ui.loading(this.els.list, true);
+
+        try {
+            const data = await Api.get('/api/day_trainings.php', { plan_day_id: dayId });
+
+            // odpověď mohla dorazit až po přepnutí na jiný den
+            if (this.planDayId === dayId) {
+                this.trainings = Array.isArray(data) ? data : [];
+            }
+        } catch (e) {
+            if (this.planDayId === dayId) {
+                this.trainings = [];
+                this.showError('Tréninky se nepodařilo načíst: ' + e.message);
+            }
+        } finally {
+            Ui.loading(this.els.list, false);
+            this.busyList = false;
+        }
+
+        this.renderTrainings();
+
+        return this.trainings;
+    },
+
+    /** Vykreslí karty tréninků (nebo prázdný stav). */
+    renderTrainings() {
+        const list = this.els.list;
+
+        if (!list) {
+            return;
+        }
+
+        list.textContent = '';
+
+        if (this.els.empty) {
+            this.els.empty.classList.toggle('d-none', this.trainings.length > 0);
+        }
+
+        if (!this.trainings.length) {
+            return;
+        }
+
+        const frag = document.createDocumentFragment();
+        this.trainings.forEach((training) => frag.appendChild(this.buildTrainingCard(training)));
+        list.appendChild(frag);
+    },
+
+    /**
+     * Karta jednoho denního tréninku: název + ✏️/🗑, checkbox „Splněno“,
+     * položky (ikona sportu, název, vzdálenost/čas) a placeholder na GPX.
+     */
+    buildTrainingCard(training) {
+        const card = document.createElement('div');
+        card.className = 'day-training-card';
+        card.dataset.id = String(training.id);
+        card.classList.toggle('is-completed', this.isCompleted(training));
+
+        // --- hlavička: název + akce ---
+        const header = document.createElement('div');
+        header.className = 'day-training-header';
+
+        const name = document.createElement('div');
+        name.className = 'day-training-name';
+        name.textContent = training.name;
+
+        const actions = document.createElement('div');
+        actions.className = 'unit-actions';
+        actions.append(
+            this.actionButton('edit', 'bi-pencil', 'Upravit trénink', 'btn-light'),
+            this.actionButton('delete', 'bi-trash', 'Smazat trénink', 'btn-light text-danger')
+        );
+
+        header.append(name, actions);
+
+        // --- splněno (PUT ?action=completed) ---
+        const done = document.createElement('div');
+        done.className = 'form-check day-training-done';
+
+        const checkbox = document.createElement('input');
+        checkbox.type = 'checkbox';
+        checkbox.className = 'form-check-input';
+        checkbox.id = 'dayTrainingDone' + training.id;
+        checkbox.checked = this.isCompleted(training);
+        checkbox.setAttribute('data-action', 'toggle');
+
+        const label = document.createElement('label');
+        label.className = 'form-check-label small';
+        label.setAttribute('for', checkbox.id);
+        label.textContent = 'Splněno';
+
+        done.append(checkbox, label);
+        card.append(header, done);
+
+        // --- série (celou řadu řeší až fáze 14) ---
+        if (training.series_id) {
+            const series = document.createElement('div');
+            series.className = 'day-training-series small text-muted';
+            series.textContent = 'Série ' + (training.series_position || 1) + '/'
+                + (training.series_length || '?');
+            card.appendChild(series);
+        }
+
+        card.appendChild(this.buildItems(training));
+
+        // --- GPX (napojení přijde ve fázi 15) ---
+        const gpx = document.createElement('button');
+        gpx.type = 'button';
+        gpx.className = 'btn btn-sm btn-light day-training-gpx';
+        gpx.disabled = true;
+        gpx.title = 'GPX bude ve fázi 15';
+
+        const clip = document.createElement('i');
+        clip.className = 'bi bi-paperclip';
+
+        gpx.append(clip, document.createTextNode(' GPX'));
+        card.appendChild(gpx);
+
+        return card;
+    },
+
+    /** Seznam položek tréninku (ikona, název, vzdálenost · čas, poznámka). */
+    buildItems(training) {
+        const items = Array.isArray(training.items) ? training.items : [];
+
+        const list = document.createElement('ul');
+        list.className = 'day-training-items';
+
+        if (!items.length) {
+            const empty = document.createElement('li');
+            empty.className = 'day-training-item text-muted';
+            empty.textContent = 'Bez položek.';
+            list.appendChild(empty);
+
+            return list;
+        }
+
+        items.forEach((item) => {
+            const li = document.createElement('li');
+            li.className = 'day-training-item';
+            li.dataset.itemId = String(item.id);
+
+            const icon = document.createElement('i');
+            icon.className = 'bi ' + (item.sport_icon || 'bi-dot');
+            icon.setAttribute('aria-hidden', 'true');
+
+            const name = document.createElement('span');
+            name.className = 'day-training-item-name';
+            name.textContent = item.name || item.sport_name || 'Položka';
+
+            li.append(icon, name);
+
+            const meta = this.itemMeta(item);
+
+            if (meta) {
+                const metaEl = document.createElement('span');
+                metaEl.className = 'day-training-item-meta';
+                metaEl.textContent = meta;
+                li.appendChild(metaEl);
+            }
+
+            if (item.note) {
+                const note = document.createElement('span');
+                note.className = 'day-training-item-note';
+                note.textContent = item.note;
+                li.appendChild(note);
+            }
+
+            list.appendChild(li);
+        });
+
+        return list;
+    },
+
+    /** „5 km · 30:00“ z hodnot položky (prázdné hodnoty se přeskočí). */
+    itemMeta(item) {
+        const parts = [];
+
+        if (item.distance_m) {
+            parts.push(Ui.fmtDistance(item.distance_m));
+        }
+
+        if (item.time_s) {
+            parts.push(Ui.fmtTime(item.time_s));
+        }
+
+        return parts.join(' · ');
+    },
+
+    /** Malé ikonové tlačítko karty (stejný vzhled jako v knihovně). */
+    actionButton(action, iconClass, title, btnClass) {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'btn btn-sm ' + btnClass;
+        btn.dataset.action = action;
+        btn.title = title;
+        btn.setAttribute('aria-label', title);
+
+        const icon = document.createElement('i');
+        icon.className = 'bi ' + iconClass;
+        btn.appendChild(icon);
+
+        return btn;
+    },
+
+    /** is_completed z API (boolean) – tolerantně i 1 / "1". */
+    isCompleted(training) {
+        const flag = training ? training.is_completed : null;
+
+        return flag === true || flag === 1 || flag === '1';
+    },
+
+    /** Najde trénink v aktuálním seznamu podle id (nebo null). */
+    trainingById(id) {
+        const num = Number(id);
+
+        return this.trainings.find((t) => Number(t.id) === num) || null;
+    },
+
+    /** Delegovaný click na kartě – ✏️ edit / 🗑 delete. */
+    onListClick(e) {
+        const btn = e.target.closest('button[data-action]');
+
+        if (!btn || btn.disabled) {
+            return;
+        }
+
+        const card = btn.closest('.day-training-card');
+        const training = card ? this.trainingById(card.dataset.id) : null;
+
+        if (!training) {
+            return;
+        }
+
+        if (btn.dataset.action === 'edit') {
+            this.openEdit(training);
+        } else if (btn.dataset.action === 'delete') {
+            this.removeTraining(training);
+        }
+    },
+
+    /** Přepnutí checkboxu „Splněno“ (PUT ?action=completed). */
+    onListChange(e) {
+        const input = e.target.closest('input[data-action="toggle"]');
+
+        if (!input) {
+            return;
+        }
+
+        const card = input.closest('.day-training-card');
+        const training = card ? this.trainingById(card.dataset.id) : null;
+
+        if (training) {
+            this.setCompleted(training, input.checked, input);
+        }
+    },
+
+    /** Označí trénink jako splněný / nesplněný a překreslí den i kalendář. */
+    async setCompleted(training, checked, input) {
+        if (input) {
+            input.disabled = true;
+        }
+
+        try {
+            const updated = await Api.put(
+                '/api/day_trainings.php?id=' + training.id + '&action=completed',
+                { is_completed: checked ? 1 : 0 }
+            );
+
+            const index = this.trainings.findIndex((t) => t.id === training.id);
+
+            if (updated && updated.id && index !== -1) {
+                this.trainings[index] = updated;
+            } else if (index !== -1) {
+                this.trainings[index].is_completed = !!checked;
+            }
+
+            Ui.toast(checked ? 'Trénink splněn.' : 'Trénink je zpět nesplněný.');
+            this.renderTrainings();
+            this.refreshCalendar();
+        } catch (e) {
+            // vrátíme checkbox do původního stavu, ať UI nelže o datech
+            if (input && input.isConnected) {
+                input.checked = !checked;
+                input.disabled = false;
+            }
+
+            this.showError(e.message);
+        }
+    },
+
+    /** Smazání tréninku (soft delete) s potvrzením a upozorněním na sérii. */
+    async removeTraining(training) {
+        const message = training.series_id
+            ? '„' + training.name + '“ je součástí série ('
+                + (training.series_position || 1) + '/' + (training.series_length || '?')
+                + '). Smazat jen tento trénink? Mazání celé řady přidá fáze 14.'
+            : 'Smazat trénink „' + training.name + '“?';
+
+        const ok = await Ui.confirm(message, 'Smazat');
+
+        if (!ok) {
+            return;
+        }
+
+        try {
+            await Api.delete('/api/day_trainings.php?id=' + training.id);
+            Ui.toast('Trénink smazán.');
+        } catch (e) {
+            this.showError(e.message);
+            return;
+        }
+
+        await this.loadTrainings();
+        this.refreshCalendar();
+    },
+
+    /** Překreslí kalendář, aby barvy a ikony dnů odpovídaly datům. */
+    refreshCalendar() {
+        if (typeof App !== 'undefined' && typeof App.refreshCalendar === 'function') {
+            App.refreshCalendar();
+            return;
+        }
+
+        if (typeof Calendar !== 'undefined' && typeof Calendar.render === 'function') {
+            Calendar.render(Calendar.plan ? Calendar.plan.id : null);
+        }
+    },
+
+    /* ---------------- chybové hlášky v modalu ---------------- */
+
+    showError(message) {
+        if (!this.els.error) {
+            return;
+        }
+
+        this.els.error.textContent = String(message || '');
+        this.els.error.classList.remove('d-none');
+    },
+
+    hideError() {
+        if (!this.els.error) {
+            return;
+        }
+
+        this.els.error.textContent = '';
+        this.els.error.classList.add('d-none');
+    },
+
+    /* ---------------- výběr šablony (vnořený modal) ---------------- */
+
+    /** Postaví vnořený modal #pickTrainingModal a napojí klik na šablonu. */
+    initPicker() {
+        const wrap = document.createElement('div');
+        wrap.className = 'modal fade';
+        wrap.id = 'pickTrainingModal';
+        wrap.tabIndex = -1;
+        wrap.setAttribute('aria-hidden', 'true');
+        wrap.innerHTML = DayModal.markupPicker();
+        document.body.appendChild(wrap);
+
+        this.pickEl = wrap;
+        this.pickModal = new bootstrap.Modal(wrap);
+        this.pickList = wrap.querySelector('#pickTrainingList');
+
+        if (this.pickList) {
+            this.pickList.addEventListener('click', (e) => this.onPickClick(e));
+        }
+    },
+
+    /** HTML vnořeného výběru šablony. */
+    markupPicker() {
+        return [
+            '<div class="modal-dialog modal-dialog-centered modal-lg modal-dialog-scrollable">',
+            '  <div class="modal-content">',
+            '    <div class="modal-header">',
+            '      <h5 class="modal-title">Přidat trénink</h5>',
+            '      <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Zavřít"></button>',
+            '    </div>',
+            '    <div class="modal-body">',
+            '      <div class="alert alert-danger d-none" data-role="error" role="alert"></div>',
+            '      <div id="pickTrainingList" class="pick-training-list"></div>',
+            '    </div>',
+            '    <div class="modal-footer">',
+            '      <button type="button" class="btn btn-light" data-bs-dismiss="modal">Zavřít</button>',
+            '    </div>',
+            '  </div>',
+            '</div>'
+        ].join('');
+    },
+
+    /**
+     * Otevře výběr šablony – načte šablony i s náhledem položek.
+     * Klik na šablonu vloží kopii do otevřeného dne (insertTraining).
+     */
+    async openPicker() {
+        this.init();
+
+        if (!this.pickEl) {
+            return;
+        }
+
+        if (this.planDayId === null) {
+            this.showError('Den se nepodařilo načíst – obnov prosím stránku.');
+            return;
+        }
+
+        this.hidePickError();
+        this.templates = [];
+        this.renderPickList([]);
+        this.pickModal.show();
+
+        if (this.busyPick) {
+            return;
+        }
+
+        this.busyPick = true;
+        Ui.loading(this.pickList, true);
+
+        try {
+            const data = await Api.get('/api/trainings.php');
+            this.templates = await this.withTemplateItems(Array.isArray(data) ? data : []);
+        } catch (e) {
+            this.showPickError('Šablony se nepodařilo načíst: ' + e.message);
+        } finally {
+            Ui.loading(this.pickList, false);
+            this.busyPick = false;
+        }
+
+        this.renderPickList(this.templates);
+    },
+
+    /**
+     * Ke každé šabloně dotáhne položky (pro náhled složení).
+     * Selhání jednoho requestu náhled jen vynechá, zbytek se zobrazí.
+     */
+    async withTemplateItems(templates) {
+        return Promise.all(templates.map(async (training) => {
+            try {
+                const items = await Api.get('/api/training_items.php', { training_id: training.id });
+
+                return Object.assign({}, training, { items: Array.isArray(items) ? items : [] });
+            } catch (e) {
+                return Object.assign({}, training, { items: [] });
+            }
+        }));
+    },
+
+    /** Vykreslí karty šablon (nebo prázdný stav). */
+    renderPickList(templates) {
+        if (!this.pickList) {
+            return;
+        }
+
+        const list = this.pickList;
+        list.textContent = '';
+
+        if (!templates.length) {
+            const empty = document.createElement('p');
+            empty.className = 'text-muted small text-center py-3 mb-0';
+            empty.textContent = 'Zatím žádné šablony – vytvoř je v knihovně.';
+            list.appendChild(empty);
+
+            return;
+        }
+
+        const frag = document.createDocumentFragment();
+        templates.forEach((training) => frag.appendChild(this.buildPickCard(training)));
+        list.appendChild(frag);
+    },
+
+    /** Karta šablony ve výběru: název, popis a náhled položek (max 5 + „…“). */
+    buildPickCard(training) {
+        const card = document.createElement('button');
+        card.type = 'button';
+        card.className = 'pick-training-card';
+        card.dataset.action = 'pick';
+        card.dataset.id = String(training.id);
+        card.title = 'Vložit šablonu do tohoto dne';
+
+        const name = document.createElement('span');
+        name.className = 'pick-training-name';
+        name.textContent = training.name;
+        card.appendChild(name);
+
+        if (training.description) {
+            const desc = document.createElement('span');
+            desc.className = 'pick-training-desc';
+            desc.textContent = training.description;
+            card.appendChild(desc);
+        }
+
+        const items = Array.isArray(training.items) ? training.items : [];
+
+        if (items.length) {
+            const preview = document.createElement('span');
+            preview.className = 'pick-training-items';
+
+            items.slice(0, this.MAX_PREVIEW_ITEMS).forEach((item) => {
+                preview.appendChild(this.buildPreviewItem(item));
+            });
+
+            if (items.length > this.MAX_PREVIEW_ITEMS) {
+                const more = document.createElement('span');
+                more.className = 'pick-training-more';
+                more.textContent = '…';
+                preview.appendChild(more);
+            }
+
+            card.appendChild(preview);
+        }
+
+        const count = document.createElement('span');
+        count.className = 'pick-training-count';
+        count.textContent = this.itemsCountText(items.length);
+        card.appendChild(count);
+
+        return card;
+    },
+
+    /** Jeden řádek náhledu: ikona sportu, název, vzdálenost · čas. */
+    buildPreviewItem(item) {
+        const row = document.createElement('span');
+        row.className = 'pick-training-item';
+
+        const icon = document.createElement('i');
+        icon.className = 'bi ' + (item.sport_icon || 'bi-dot');
+        icon.setAttribute('aria-hidden', 'true');
+
+        const name = document.createElement('span');
+        name.textContent = item.name || item.sport_name || 'Položka';
+
+        row.append(icon, name);
+
+        const meta = this.itemMeta(item);
+
+        if (meta) {
+            const metaEl = document.createElement('span');
+            metaEl.className = 'pick-training-item-meta';
+            metaEl.textContent = meta;
+            row.appendChild(metaEl);
+        }
+
+        return row;
+    },
+
+    /** 0 -> „0 položek“, 1 -> „1 položka“, 3 -> „3 položky“, 7 -> „7 položek“. */
+    itemsCountText(count) {
+        const n = Number(count) || 0;
+
+        if (n === 1) {
+            return '1 položka';
+        }
+
+        return (n >= 2 && n <= 4) ? n + ' položky' : n + ' položek';
+    },
+
+    /** Klik na šablonu ve výběru = vložení kopie do dne. */
+    onPickClick(e) {
+        const card = e.target.closest('[data-action="pick"]');
+
+        if (!card || card.disabled) {
+            return;
+        }
+
+        const id = Number(card.dataset.id);
+        const training = this.templates.find((t) => Number(t.id) === id);
+
+        if (training) {
+            this.insertTraining(training);
+        }
+    },
+
+    /** POST /api/day_trainings.php – vloží kopii šablony do otevřeného dne. */
+    async insertTraining(training) {
+        if (this.busyInsert || this.planDayId === null) {
+            return;
+        }
+
+        const dayId = this.planDayId;
+        const buttons = this.pickList
+            ? Array.from(this.pickList.querySelectorAll('[data-action="pick"]'))
+            : [];
+
+        this.busyInsert = true;
+        this.hidePickError();
+        buttons.forEach((btn) => { btn.disabled = true; });
+
+        try {
+            await Api.post('/api/day_trainings.php', {
+                plan_day_id: dayId,
+                training_id: training.id
+            });
+
+            Ui.toast('Trénink „' + training.name + '“ vložen.');
+            this.pickModal.hide();
+            await this.loadTrainings();
+            this.refreshCalendar();
+        } catch (e) {
+            this.showPickError(e.message);
+        } finally {
+            this.busyInsert = false;
+            buttons.forEach((btn) => {
+                if (btn.isConnected) {
+                    btn.disabled = false;
+                }
+            });
+        }
+    },
+
+    showPickError(message) {
+        const error = this.pickEl ? this.pickEl.querySelector('[data-role="error"]') : null;
+
+        if (!error) {
+            return;
+        }
+
+        error.textContent = String(message || '');
+        error.classList.remove('d-none');
+    },
+
+    hidePickError() {
+        const error = this.pickEl ? this.pickEl.querySelector('[data-role="error"]') : null;
+
+        if (!error) {
+            return;
+        }
+
+        error.textContent = '';
+        error.classList.add('d-none');
+    },
+
+    /* ---------------- editace tréninku (vnořený modal) ---------------- */
+
+    /** Postaví vnořený modal #editDayTrainingModal a napojí submit. */
+    initEdit() {
+        const wrap = document.createElement('div');
+        wrap.className = 'modal fade';
+        wrap.id = 'editDayTrainingModal';
+        wrap.tabIndex = -1;
+        wrap.setAttribute('aria-hidden', 'true');
+        wrap.innerHTML = DayModal.markupEdit();
+        document.body.appendChild(wrap);
+
+        this.editEl = wrap;
+        this.editModal = new bootstrap.Modal(wrap);
+        this.editForm = wrap.querySelector('form');
+
+        this.editForm.addEventListener('submit', (e) => {
+            e.preventDefault();
+            this.saveEdit();
+        });
+    },
+
+    /** HTML modalu pro úpravu tréninku (hodnoty položek, ne skladba). */
+    markupEdit() {
+        return [
+            '<div class="modal-dialog modal-dialog-centered modal-lg modal-dialog-scrollable">',
+            '  <div class="modal-content">',
+            '    <form class="needs-validation" novalidate>',
+            '      <div class="modal-header">',
+            '        <h5 class="modal-title">Upravit trénink</h5>',
+            '        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Zavřít"></button>',
+            '      </div>',
+            '      <div class="modal-body">',
+            '        <div class="mb-3">',
+            '          <label class="form-label" for="dayTrainingName">Název</label>',
+            '          <input type="text" class="form-control" id="dayTrainingName" name="name" maxlength="100" required>',
+            '          <div class="invalid-feedback">Zadej název tréninku (max. 100 znaků).</div>',
+            '        </div>',
+            '        <p class="form-text">Položky se nedají přidávat ani odebírat – uprav jen jejich hodnoty.</p>',
+            '        <div id="dayTrainingEditItems"></div>',
+            '        <div class="alert alert-danger d-none mt-3 mb-0" data-role="error" role="alert"></div>',
+            '      </div>',
+            '      <div class="modal-footer">',
+            '        <button type="button" class="btn btn-light" data-bs-dismiss="modal">Zrušit</button>',
+            '        <button type="submit" class="btn btn-primary">Uložit</button>',
+            '      </div>',
+            '    </form>',
+            '  </div>',
+            '</div>'
+        ].join('');
+    },
+
+    /** Cache polí editačního formuláře. */
+    editFields() {
+        return {
+            name: this.editEl.querySelector('[name="name"]'),
+            items: this.editEl.querySelector('#dayTrainingEditItems'),
+            error: this.editEl.querySelector('[data-role="error"]'),
+            submit: this.editEl.querySelector('[type="submit"]'),
+            title: this.editEl.querySelector('.modal-title')
+        };
+    },
+
+    /** Otevře editaci konkrétního tréninku (položky se jen předvyplní). */
+    openEdit(training) {
+        this.init();
+
+        if (!this.editEl) {
+            return;
+        }
+
+        const f = this.editFields();
+
+        this.editTraining = training;
+        f.title.textContent = 'Upravit trénink';
+        f.name.value = training.name;
+        f.error.classList.add('d-none');
+        f.error.textContent = '';
+
+        this.renderEditItems(training);
+        this.editForm.classList.remove('was-validated');
+        this.editModal.show();
+    },
+
+    /** Vykreslí editační řádky položek (bez možnosti přidat/odebrat). */
+    renderEditItems(training) {
+        const f = this.editFields();
+
+        if (!f.items) {
+            return;
+        }
+
+        f.items.textContent = '';
+
+        const items = Array.isArray(training.items) ? training.items : [];
+
+        if (!items.length) {
+            const empty = document.createElement('p');
+            empty.className = 'text-muted small mb-0';
+            empty.textContent = 'Trénink nemá žádné položky.';
+            f.items.appendChild(empty);
+
+            return;
+        }
+
+        items.forEach((item) => f.items.appendChild(this.buildEditItem(item)));
+    },
+
+    /** Jeden editační blok položky: název, vzdálenost, čas, poznámka. */
+    buildEditItem(item) {
+        const box = document.createElement('div');
+        box.className = 'day-edit-item';
+        box.dataset.itemId = String(item.id);
+
+        const head = document.createElement('div');
+        head.className = 'day-edit-item-head small text-muted';
+
+        const icon = document.createElement('i');
+        icon.className = 'bi ' + (item.sport_icon || 'bi-dot');
+
+        head.append(icon, document.createTextNode(' ' + (item.sport_name || 'Položka')));
+
+        const grid = document.createElement('div');
+        grid.className = 'row g-2';
+
+        grid.append(
+            this.editField('name', 'Název', 'text', item.name || '', '', 'col-12'),
+            this.editField('distance_m', 'Vzdálenost (m)', 'number', item.distance_m, '0', 'col-12 col-sm-4'),
+            this.editField('time_s', 'Čas', 'text', item.time_s ? this.formatTime(item.time_s) : '', 'mm:ss', 'col-6 col-sm-4'),
+            this.editField('note', 'Poznámka', 'text', item.note || '', '', 'col-6 col-sm-4')
+        );
+
+        box.append(head, grid);
+
+        return box;
+    },
+
+    /** Popisek + input pro jedno pole editačního řádku. */
+    editField(field, label, type, value, placeholder, colClass) {
+        const col = document.createElement('div');
+        col.className = colClass;
+
+        const labelEl = document.createElement('label');
+        labelEl.className = 'form-label';
+        labelEl.textContent = label;
+
+        const input = document.createElement('input');
+        input.type = type;
+        input.className = 'form-control form-control-sm';
+        input.setAttribute('data-field', field);
+        input.value = (value === null || value === undefined) ? '' : String(value);
+
+        if (placeholder) {
+            input.placeholder = placeholder;
+        }
+
+        if (field === 'name' || field === 'note') {
+            input.maxLength = field === 'name' ? 100 : 255;
+        }
+
+        if (field === 'distance_m') {
+            input.min = '0';
+            input.step = '1';
+        }
+
+        col.append(labelEl, input);
+
+        return col;
+    },
+
+    /**
+     * Přečte editační řádky do pole items pro PUT ?action=items.
+     * @returns {Array|null} null = neplatný čas (řádek se označí jako invalid)
+     */
+    collectEditItems() {
+        const rows = Array.from(this.editEl.querySelectorAll('.day-edit-item'));
+        const items = [];
+        let timeOk = true;
+
+        rows.forEach((row) => {
+            const name = row.querySelector('[data-field="name"]');
+            const distance = row.querySelector('[data-field="distance_m"]');
+            const time = row.querySelector('[data-field="time_s"]');
+            const note = row.querySelector('[data-field="note"]');
+
+            const parsed = this.parseTime(time.value);
+            time.classList.toggle('is-invalid', !parsed.ok);
+
+            if (!parsed.ok) {
+                timeOk = false;
+            }
+
+            const nameValue = name.value.trim();
+            const noteValue = note.value.trim();
+
+            items.push({
+                id: Number(row.dataset.itemId),
+                name: nameValue === '' ? null : nameValue,
+                distance_m: distance.value === '' ? null : Number(distance.value),
+                time_s: parsed.value,
+                note: noteValue === '' ? null : noteValue
+            });
+        });
+
+        return timeOk ? items : null;
+    },
+
+    /**
+     * Uloží hodnoty položek (PUT ?action=items) a název (PUT ?id=N).
+     * Skladba položek se nemění – API ani neumožňuje přidání/odebrání.
+     */
+    async saveEdit() {
+        if (this.busyEdit || !this.editTraining) {
+            return;
+        }
+
+        const f = this.editFields();
+        this.editForm.classList.add('was-validated');
+
+        if (!this.editForm.checkValidity()) {
+            return;
+        }
+
+        const items = this.collectEditItems();
+
+        if (items === null) {
+            return;
+        }
+
+        const name = f.name.value.trim();
+
+        if (name === '') {
+            return;
+        }
+
+        this.busyEdit = true;
+        f.submit.disabled = true;
+        f.error.classList.add('d-none');
+
+        try {
+            // prázdné pole items API odmítá (400), proto se posílá jen když něco je
+            if (items.length) {
+                await Api.put(
+                    '/api/day_trainings.php?id=' + this.editTraining.id + '&action=items',
+                    { items: items }
+                );
+            }
+
+            const updated = await Api.put('/api/day_trainings.php?id=' + this.editTraining.id, { name: name });
+
+            if (updated && updated.id) {
+                const index = this.trainings.findIndex((t) => t.id === updated.id);
+
+                if (index !== -1) {
+                    this.trainings[index] = updated;
+                }
+            }
+
+            Ui.toast('Trénink upraven.');
+            this.editModal.hide();
+            this.renderTrainings();
+            this.refreshCalendar();
+        } catch (e) {
+            f.error.textContent = e.message;
+            f.error.classList.remove('d-none');
+        } finally {
+            this.busyEdit = false;
+            f.submit.disabled = false;
+        }
+    },
+
+    /** 3900 -> "1:05:00", 330 -> "05:30" (stejné jako UnitModal). */
+    formatTime(seconds) {
+        const total = Math.max(0, Math.floor(Number(seconds) || 0));
+        const pad = (n) => String(n).padStart(2, '0');
+        const h = Math.floor(total / 3600);
+        const m = Math.floor((total % 3600) / 60);
+        const s = total % 60;
+
+        return h > 0 ? h + ':' + pad(m) + ':' + pad(s) : pad(m) + ':' + pad(s);
+    },
+
+    /**
+     * "mm:ss" / "hh:mm:ss" -> sekundy (prázdné = null).
+     * @returns {{ok: boolean, value: (number|null)}}
+     */
+    parseTime(text) {
+        const raw = String(text === null || text === undefined ? '' : text).trim();
+
+        if (raw === '') {
+            return { ok: true, value: null };
+        }
+
+        const parts = raw.split(':');
+
+        if (parts.length < 2 || parts.length > 3) {
+            return { ok: false, value: null };
+        }
+
+        const trimmed = parts.map((part) => part.trim());
+
+        if (!trimmed.every((part) => /^\d{1,3}$/.test(part))) {
+            return { ok: false, value: null };
+        }
+
+        const nums = trimmed.map((part) => Number(part));
+
+        if (nums.length === 2) {
+            if (nums[1] > 59) {
+                return { ok: false, value: null };
+            }
+
+            return { ok: true, value: nums[0] * 60 + nums[1] };
+        }
+
+        if (nums[1] > 59 || nums[2] > 59) {
+            return { ok: false, value: null };
+        }
+
+        return { ok: true, value: nums[0] * 3600 + nums[1] * 60 + nums[2] };
+    }
+};
+
+
