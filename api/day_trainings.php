@@ -6,6 +6,13 @@
  *                                  (id, plan_day_id, name, is_completed, series_id,
  *                                   date, sport_icons = DISTINCT ikony položek)
  * GET    ?plan_day_id=N        ... všechny tréninky jednoho dne + items + files
+ * GET    ?action=today         ... dnešní tréninky ze VŠECH plánů uživatele
+ *                                  (agenda v pravém sloupci, fáze 16), seskupené
+ *                                  podle plánu:
+ *                                  [{plan_id, plan_name, plan_day_id, date,
+ *                                    trainings: [{id, plan_day_id, name,
+ *                                                 is_completed, sort_order,
+ *                                                 series_id, date, items}]}]
  * POST                         ... vložení ze šablony (JSON: plan_day_id, training_id)
  *                                  – vytvoří KOPII šablony (snapshot), takže pozdější
  *                                    změna jednotky v knihovně denní trénink nezmění
@@ -45,6 +52,11 @@ switch ($method) {
     // GET – tréninky celého plánu (kalendář) / jednoho dne (detail)
     // -------------------------------------------------------------
     case 'GET':
+        // agenda (fáze 16): dnešní tréninky napříč všemi plány uživatele
+        if (strtolower(trim((string) ($_GET['action'] ?? ''))) === 'today') {
+            json_ok(list_today_trainings($userId));
+        }
+
         if (isset($_GET['plan_day_id']) && $_GET['plan_day_id'] !== '') {
             json_ok(list_day_trainings(require_id_param('plan_day_id', 'Den plánu'), $userId));
         }
@@ -53,7 +65,7 @@ switch ($method) {
             json_ok(list_plan_trainings(require_id_param('plan_id', 'Plán'), $userId));
         }
 
-        json_err('Chybí plan_id nebo plan_day_id.', 400);
+        json_err('Chybí plan_id, plan_day_id nebo action=today.', 400);
 
     // -------------------------------------------------------------
     // POST – vložení tréninku ze šablony (snapshot)
@@ -168,6 +180,76 @@ function map_calendar_training(array $row): array
             ? []
             : explode(',', (string) $row['sport_icons']),
     ];
+}
+
+// =================================================================
+// GET ?action=today – agenda dne (fáze 16)
+// =================================================================
+
+/**
+ * Dnešní tréninky napříč VŠEMI plány uživatele, seskupené podle plánu.
+ *
+ * Seskupuje se podle id plánu (dva plány klidně můžou mít stejný název),
+ * pořadí skupin drží ORDER BY p.name a v rámci plánu ORDER BY dt.sort_order.
+ * Položky (snapshot) se načtou jedním dotazem pro všechny tréninky dne.
+ *
+ * @return array<int, array<string, mixed>>
+ */
+function list_today_trainings(int $userId): array
+{
+    $stmt = db()->prepare(
+        'SELECT dt.id, dt.plan_day_id, dt.name, dt.is_completed, dt.series_id,
+                dt.sort_order, pd.date, p.id AS plan_id, p.name AS plan_name
+           FROM day_trainings dt
+           JOIN plan_days pd ON pd.id = dt.plan_day_id
+           JOIN plans p ON p.id = pd.plan_id
+          WHERE dt.user_id = :uid
+            AND pd.date = CURDATE()
+            AND dt.is_deleted = 0
+            AND p.is_deleted = 0
+          ORDER BY p.name, dt.sort_order, dt.id'
+    );
+
+    $stmt->execute(['uid' => $userId]);
+
+    $rows = $stmt->fetchAll();
+
+    if ($rows === []) {
+        return [];
+    }
+
+    $ids   = array_map('intval', array_column($rows, 'id'));
+    $items = fetch_items_for_trainings($ids);
+
+    $groups = [];
+
+    foreach ($rows as $row) {
+        $planId = (int) $row['plan_id'];
+        $id     = (int) $row['id'];
+
+        if (!isset($groups[$planId])) {
+            $groups[$planId] = [
+                'plan_id'     => $planId,
+                'plan_name'   => (string) $row['plan_name'],
+                'plan_day_id' => (int) $row['plan_day_id'],
+                'date'        => (string) $row['date'],
+                'trainings'   => [],
+            ];
+        }
+
+        $groups[$planId]['trainings'][] = [
+            'id'           => $id,
+            'plan_day_id'  => (int) $row['plan_day_id'],
+            'name'         => (string) $row['name'],
+            'is_completed' => (bool) (int) $row['is_completed'],
+            'sort_order'   => (int) $row['sort_order'],
+            'series_id'    => $row['series_id'] === null ? null : (string) $row['series_id'],
+            'date'         => (string) $row['date'],
+            'items'        => $items[$id] ?? [],
+        ];
+    }
+
+    return array_values($groups);
 }
 
 // =================================================================

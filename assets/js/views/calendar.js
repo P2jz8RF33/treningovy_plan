@@ -20,6 +20,14 @@
  * takže modal dne (fáze 13) umí vložit trénink i do prázdného dne. Když endpoint
  * selže, mřížka se nakreslí dál a plan_day_id se bere z tréninků.
  *
+ * Agenda (fáze 16): pravý sloupec ukazuje DNEŠNÍ tréninky ze všech plánů
+ * uživatele (GET /api/day_trainings.php?action=today). Data chodí seskupená
+ * podle plánu, karta tréninku nese seznam položek a přepínač „splněno“
+ * (PUT /api/day_trainings.php?id=N&action=completed) a klik na kartu otevře
+ * modal dne (Calendar.openDay -> DayModal). Agenda se překresluje při startu
+ * SPA, po každé změně (App.refreshCalendar volá renderAgenda) a tlačítkem 🔄
+ * v hlavičce agendy.
+ *
  * Markup se staví celý v JS (index.php obsahuje jen prázdný #view-calendar),
  * stejně jako to dělají modaly.
  */
@@ -29,6 +37,9 @@ const Calendar = {
         'Červenec', 'Srpen', 'Září', 'Říjen', 'Listopad', 'Prosinec'
     ],
     WEEKDAYS: ['Po', 'Út', 'St', 'Čt', 'Pá', 'So', 'Ne'],
+
+    /** Názvy dnů pro hlavičku agendy, index = weekdayIndex() (0 = pondělí). */
+    DAY_NAMES: ['Pondělí', 'Úterý', 'Středa', 'Čtvrtek', 'Pátek', 'Sobota', 'Neděle'],
 
     /** Kolik ikon sportů se vejde do buňky (zbytek se schová do „+N“). */
     MAX_ICONS: 3,
@@ -64,6 +75,10 @@ const Calendar = {
     tooltips: [],
     selectedDate: null,
 
+    /** Agenda dne (fáze 16): skupiny podle plánu z GET ?action=today. */
+    agenda: [],
+    agendaSeq: 0,
+
     els: {},
     initialized: false,
 
@@ -89,13 +104,15 @@ const Calendar = {
             '  </div>',
             '  <div class="col-3">',
             '    <div class="card calendar-agenda">',
-            '      <div class="card-header py-2">',
-            '        <span class="small fw-semibold">Agenda</span>',
+            '      <div class="card-header py-2 d-flex align-items-center justify-content-between gap-2">',
+            '        <span class="small fw-semibold text-truncate agenda-title" id="agendaTitle">Dnes</span>',
+            '        <button type="button" class="btn btn-sm btn-light agenda-refresh" id="btnAgendaRefresh"',
+            '                title="Obnovit agendu" aria-label="Obnovit agendu">',
+            '          <i class="bi bi-arrow-clockwise"></i>',
+            '        </button>',
             '      </div>',
-            '      <div class="card-body">',
-            '        <p class="small text-muted mb-0" id="agendaPlaceholder">',
-            '          Vyber den v kalendáři – agenda dne přijde v další fázi.',
-            '        </p>',
+            '      <div class="card-body" id="agendaBody">',
+            '        <p class="small text-muted mb-0" id="agendaPlaceholder">Načítám agendu…</p>',
             '      </div>',
             '    </div>',
             '  </div>',
@@ -104,8 +121,16 @@ const Calendar = {
 
         this.els = {
             months: document.getElementById('calendarMonths'),
+            agendaTitle: document.getElementById('agendaTitle'),
+            agendaBody: document.getElementById('agendaBody'),
+            agendaRefresh: document.getElementById('btnAgendaRefresh'),
             agenda: document.getElementById('agendaPlaceholder')
         };
+
+        // ruční obnovení agendy (🔄 v hlavičce)
+        if (this.els.agendaRefresh) {
+            this.els.agendaRefresh.addEventListener('click', () => this.renderAgenda());
+        }
 
         this.initialized = true;
     },
@@ -637,9 +662,10 @@ const Calendar = {
      *
      * @param {number|null} planDayId id dne plánu (null = neznámé, dohledá se podle data)
      * @param {string} date           YYYY-MM-DD
+     * @param {number|null} planId    plán dne (agenda ho zná i pro cizí plán; null = aktuální)
      * @returns {object} payload (pro testy)
      */
-    openDay(planDayId, date) {
+    openDay(planDayId, date, planId) {
         const value = String(date || '');
         const bucket = this.trainingsByDate.get(value) || null;
 
@@ -648,8 +674,13 @@ const Calendar = {
             ? (this.dayIdsByDate.get(value) || null)
             : Number(planDayId);
 
+        // agenda může ukazovat den z jiného plánu než je zobrazený v kalendáři
+        const ownerId = (planId === null || planId === undefined || planId === '')
+            ? (this.plan ? this.plan.id : null)
+            : Number(planId);
+
         const payload = {
-            plan_id: this.plan ? this.plan.id : null,
+            plan_id: ownerId,
             plan_day_id: dayId,
             date: value,
             trainings: bucket ? bucket.trainings.length : 0
@@ -680,6 +711,335 @@ const Calendar = {
         if (cell) {
             cell.classList.add('is-selected');
         }
+    },
+
+    /* ---------------- agenda dne (fáze 16) ---------------- */
+
+    /**
+     * Načte dnešní tréninky ze všech plánů (GET ?action=today) a vykreslí agendu.
+     * Starší (pomalejší) odpověď nesmí přepsat novější – hlídá to agendaSeq.
+     *
+     * @returns {Promise<Array>} skupiny podle plánu (pro testy)
+     */
+    async renderAgenda() {
+        this.init();
+
+        if (!this.els.agendaBody) {
+            return [];
+        }
+
+        const seq = ++this.agendaSeq;
+
+        let groups;
+
+        try {
+            groups = await Api.get('/api/day_trainings.php', { action: 'today' });
+        } catch (e) {
+            if (seq === this.agendaSeq) {
+                this.renderAgendaMessage('Agendu se nepodařilo načíst', e.message);
+            }
+
+            return [];
+        }
+
+        if (seq !== this.agendaSeq) {
+            return this.agenda;
+        }
+
+        this.agenda = Array.isArray(groups) ? groups : [];
+        this.renderAgendaList();
+
+        return this.agenda;
+    },
+
+    /** Vykreslí hlavičku s dnešním datem a karty dnešních tréninků. */
+    renderAgendaList() {
+        const body = this.els.agendaBody;
+
+        if (!body) {
+            return;
+        }
+
+        body.textContent = '';
+        this.setAgendaTitle(this.todayDate());
+
+        if (!this.agenda.length) {
+            body.appendChild(this.buildAgendaEmpty());
+
+            return;
+        }
+
+        const list = document.createElement('div');
+        list.className = 'agenda-list';
+        list.id = 'agendaList';
+        list.setAttribute('data-role', 'agenda-list');
+
+        this.agenda.forEach((group) => list.appendChild(this.buildAgendaPlan(group)));
+
+        body.appendChild(list);
+    },
+
+    /** Prázdný stav agendy – dnešní den nemá žádný trénink. */
+    buildAgendaEmpty() {
+        const note = document.createElement('p');
+        note.className = 'small text-muted mb-0 agenda-empty';
+        note.id = 'agendaPlaceholder';
+        note.setAttribute('data-role', 'agenda-empty');
+        note.textContent = 'Dnes žádný trénink 🎉';
+
+        return note;
+    },
+
+    /** Chybová zpráva místo karet (např. výpadek API). */
+    renderAgendaMessage(title, text) {
+        const body = this.els.agendaBody;
+
+        if (!body) {
+            return;
+        }
+
+        body.textContent = '';
+
+        const heading = document.createElement('p');
+        heading.className = 'small fw-semibold mb-1 agenda-error';
+        heading.setAttribute('data-role', 'agenda-error');
+        heading.textContent = title;
+
+        const note = document.createElement('p');
+        note.className = 'small text-muted mb-0';
+        note.textContent = String(text || '');
+
+        body.append(heading, note);
+    },
+
+    /** Dnešní datum (lokálně, o půlnoci) – agenda zobrazuje dnešek. */
+    todayDate() {
+        const now = new Date();
+
+        return new Date(now.getFullYear(), now.getMonth(), now.getDate());
+    },
+
+    /**
+     * Hlavička agendy: „Dnes — Pondělí 5. 10.“
+     * @returns {string} vypsaný text (pro testy)
+     */
+    setAgendaTitle(date) {
+        const text = 'Dnes — ' + this.DAY_NAMES[this.weekdayIndex(date)]
+            + ' ' + date.getDate() + '. ' + (date.getMonth() + 1) + '.';
+
+        if (this.els.agendaTitle) {
+            this.els.agendaTitle.textContent = text;
+            this.els.agendaTitle.title = Ui.fmtDate(date);
+        }
+
+        return text;
+    },
+
+    /** Jedna skupina agendy: nadpis „plán: {name}“ a pod ním karty tréninků. */
+    buildAgendaPlan(group) {
+        const data = group || {};
+        const trainings = Array.isArray(data.trainings) ? data.trainings : [];
+
+        const section = document.createElement('section');
+        section.className = 'agenda-plan';
+        section.setAttribute('data-role', 'agenda-plan');
+        section.setAttribute('data-plan-id', String(data.plan_id === undefined ? '' : data.plan_id));
+
+        const heading = document.createElement('h3');
+        heading.className = 'agenda-plan-name';
+        heading.setAttribute('data-role', 'agenda-plan-name');
+        heading.textContent = 'plán: ' + (data.plan_name || 'bez názvu');
+        heading.title = heading.textContent;
+
+        section.appendChild(heading);
+        trainings.forEach((training) => section.appendChild(this.buildAgendaCard(training, data)));
+
+        return section;
+    },
+
+    /**
+     * Karta jednoho dnešního tréninku: název, přepínač „splněno“, položky.
+     * Klik kamkoliv mimo přepínač otevře modal dne (DayModal).
+     */
+    buildAgendaCard(training, group) {
+        const data = training || {};
+        const source = group || {};
+        const date = String(data.date || source.date || '');
+        const dayId = (data.plan_day_id !== null && data.plan_day_id !== undefined)
+            ? Number(data.plan_day_id)
+            : (source.plan_day_id === undefined ? null : source.plan_day_id);
+        const done = this.isCompleted(data);
+
+        const card = document.createElement('article');
+        card.className = 'agenda-card' + (done ? ' is-completed' : '');
+        card.setAttribute('data-role', 'agenda-card');
+        card.setAttribute('data-training-id', String(data.id === undefined ? '' : data.id));
+        card.setAttribute('data-plan-day-id', String(dayId === null ? '' : dayId));
+        card.setAttribute('data-date', date);
+        card.setAttribute('role', 'button');
+        card.tabIndex = 0;
+        card.title = 'Otevřít den' + (date ? ' ' + Ui.fmtDate(date) : '');
+
+        const head = document.createElement('div');
+        head.className = 'agenda-card-head';
+
+        const name = document.createElement('span');
+        name.className = 'agenda-card-name';
+        name.textContent = data.name || 'Trénink';
+
+        head.append(name, this.buildAgendaToggle(data, done));
+        card.append(head, this.buildAgendaItems(data));
+
+        card.addEventListener('click', (e) => {
+            // přepínač „splněno“ nesmí zároveň otevřít modal dne
+            if (e.target && e.target.closest && e.target.closest('[data-role="agenda-toggle"]')) {
+                return;
+            }
+
+            this.openDay(dayId, date, source.plan_id);
+        });
+
+        card.addEventListener('keydown', (e) => {
+            if (e.key === 'Enter' || e.key === ' ') {
+                e.preventDefault();
+                this.openDay(dayId, date, source.plan_id);
+            }
+        });
+
+        return card;
+    },
+
+    /** Přepínač „splněno“ (PUT /api/day_trainings.php?id=N&action=completed). */
+    buildAgendaToggle(training, checked) {
+        const wrap = document.createElement('div');
+        wrap.className = 'form-check form-switch agenda-toggle';
+        wrap.setAttribute('data-role', 'agenda-toggle');
+
+        const input = document.createElement('input');
+        input.type = 'checkbox';
+        input.className = 'form-check-input';
+        input.id = 'agendaDone' + training.id;
+        input.checked = !!checked;
+        input.setAttribute('data-role', 'agenda-toggle');
+        input.setAttribute('data-training-id', String(training.id));
+        input.title = 'Splněno';
+        input.setAttribute('aria-label', 'Splněno: ' + (training.name || 'trénink'));
+
+        const label = document.createElement('label');
+        label.className = 'form-check-label agenda-toggle-label';
+        label.setAttribute('for', input.id);
+        label.textContent = 'splněno';
+
+        input.addEventListener('change', () => this.toggleAgenda(training, input));
+
+        wrap.append(input, label);
+
+        return wrap;
+    },
+
+    /** Seznam položek tréninku v kartě agendy (ikona, název, vzdálenost · čas). */
+    buildAgendaItems(training) {
+        const items = Array.isArray(training.items) ? training.items : [];
+
+        const list = document.createElement('ul');
+        list.className = 'day-training-items agenda-card-items';
+
+        if (!items.length) {
+            const empty = document.createElement('li');
+            empty.className = 'day-training-item text-muted';
+            empty.textContent = 'Bez položek.';
+            list.appendChild(empty);
+
+            return list;
+        }
+
+        items.forEach((item) => {
+            const li = document.createElement('li');
+            li.className = 'day-training-item';
+            li.setAttribute('data-item-id', String(item.id === undefined ? '' : item.id));
+
+            const icon = document.createElement('i');
+            icon.className = 'bi ' + (item.sport_icon || 'bi-dot');
+            icon.setAttribute('aria-hidden', 'true');
+
+            const name = document.createElement('span');
+            name.className = 'day-training-item-name';
+            name.textContent = item.name || item.sport_name || 'Položka';
+
+            li.append(icon, name);
+
+            const meta = this.itemMeta(item);
+
+            if (meta) {
+                const metaEl = document.createElement('span');
+                metaEl.className = 'day-training-item-meta';
+                metaEl.textContent = meta;
+                li.appendChild(metaEl);
+            }
+
+            list.appendChild(li);
+        });
+
+        return list;
+    },
+
+    /** „5 km · 30:00“ z hodnot položky (prázdné hodnoty se přeskočí). */
+    itemMeta(item) {
+        const parts = [];
+
+        if (item.distance_m) {
+            parts.push(Ui.fmtDistance(item.distance_m));
+        }
+
+        if (item.time_s) {
+            parts.push(Ui.fmtTime(item.time_s));
+        }
+
+        return parts.join(' · ');
+    },
+
+    /**
+     * Přepne „splněno“ u tréninku z agendy a obnoví agendu i kalendář.
+     * Při chybě se přepínač vrátí do původního stavu.
+     *
+     * @param {object} training trénink z agendy
+     * @param {HTMLInputElement} input přepínač v kartě
+     */
+    async toggleAgenda(training, input) {
+        const id = Number(training && training.id) || 0;
+
+        if (!id) {
+            return;
+        }
+
+        const flag = input && input.checked ? 1 : 0;
+
+        input.disabled = true;
+
+        try {
+            await Api.put('/api/day_trainings.php?id=' + id + '&action=completed', { is_completed: flag });
+
+            Ui.toast(flag ? 'Trénink splněn.' : 'Trénink je zpět nesplněný.');
+            this.refreshAll();
+        } catch (e) {
+            // UI nesmí lhát o datech – vrátíme zaškrtnutí zpátky
+            input.checked = flag !== 1;
+            Ui.toast('Změna stavu selhala: ' + e.message, 'danger');
+        } finally {
+            input.disabled = false;
+        }
+    },
+
+    /** Překreslí kalendář (barvy dnů) i agendu – používá se po každé změně dat. */
+    refreshAll() {
+        if (typeof App !== 'undefined' && typeof App.refreshCalendar === 'function') {
+            App.refreshCalendar();
+
+            return;
+        }
+
+        this.render(this.plan ? this.plan.id : null);
+        this.renderAgenda();
     },
 
     /** 0 = pondělí, 6 = neděle (getDay má 0 = neděle). */

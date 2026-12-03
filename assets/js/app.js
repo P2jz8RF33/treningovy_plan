@@ -6,8 +6,9 @@
  * výchozí plán (is_default) nebo první v seznamu. App.selectPlan(id) přepne
  * aktuální plán; tlačítka v navbaru volají setDefaultPlan() / deletePlan().
  *
- * Kalendář: App.refreshCalendar() překreslí views/calendar.js pro currentPlanId.
- * Volá se po výběru plánu, po smazání a při každém vstupu na #/kalendar.
+ * Kalendář: App.refreshCalendar() překreslí views/calendar.js pro currentPlanId
+ * a k tomu agendu dne (fáze 16). Volá se po výběru plánu, po smazání, při
+ * každém vstupu na #/kalendar a po každé změně z modalu dne (níže).
  */
 const App = {
     routes: {
@@ -154,10 +155,18 @@ const App = {
         return plan;
     },
 
-    /** Překreslí kalendář pro aktuální plán (pokud je views/calendar.js načtený). */
+    /**
+     * Překreslí kalendář pro aktuální plán a k tomu agendu dne (fáze 16).
+     * Volá se při startu SPA, po výběru / smazání plánu a po každé změně
+     * z modalu dne (DayModal.refreshCalendar), takže agenda je vždy aktuální.
+     */
     refreshCalendar() {
         if (typeof Calendar !== 'undefined' && typeof Calendar.render === 'function') {
             Calendar.render(this.currentPlanId);
+        }
+
+        if (typeof Calendar !== 'undefined' && typeof Calendar.renderAgenda === 'function') {
+            Calendar.renderAgenda();
         }
     },
 

@@ -498,6 +498,109 @@ button.calendar-day:not(:disabled):hover {
 }
 
 
+/* ---------- agenda dne v pravém sloupci (fáze 16) ---------- */
+.calendar-agenda .card-body {
+    max-height: calc(100vh - 12rem);
+    overflow-y: auto;
+}
+
+.agenda-title {
+    min-width: 0;
+}
+
+.agenda-refresh {
+    --bs-btn-padding-y: .1rem;
+    --bs-btn-padding-x: .35rem;
+    --bs-btn-line-height: 1;
+    font-size: .8rem;
+}
+
+.agenda-list {
+    display: flex;
+    flex-direction: column;
+    gap: .85rem;
+}
+
+/* nadpis skupiny: „plán: {name}“ */
+.agenda-plan-name {
+    margin: 0 0 .35rem;
+    overflow: hidden;
+    font-size: .72rem;
+    font-weight: 600;
+    letter-spacing: .03em;
+    color: #6c757d;
+    text-overflow: ellipsis;
+    text-transform: uppercase;
+    white-space: nowrap;
+}
+
+.agenda-card {
+    padding: .5rem .6rem;
+    margin-bottom: .4rem;
+    background-color: #fff;
+    border: 1px solid var(--app-border);
+    border-radius: .5rem;
+    cursor: pointer;
+    transition: border-color .12s ease, box-shadow .12s ease;
+}
+
+.agenda-card:last-child {
+    margin-bottom: 0;
+}
+
+.agenda-card:hover,
+.agenda-card:focus-visible {
+    border-color: #0d6efd;
+    box-shadow: 0 .125rem .4rem rgba(13, 110, 253, .15);
+    outline: none;
+}
+
+/* splněný trénink je zelený stejně jako den v kalendáři */
+.agenda-card.is-completed {
+    background-color: var(--bs-success-bg-subtle, #d1e7dd);
+    border-color: var(--bs-success, #198754);
+}
+
+.agenda-card-head {
+    display: flex;
+    align-items: flex-start;
+    gap: .5rem;
+}
+
+.agenda-card-name {
+    flex: 1 1 auto;
+    min-width: 0;
+    font-size: .88rem;
+    font-weight: 600;
+    overflow-wrap: anywhere;
+}
+
+/* přepínač „splněno“ v kartě agendy */
+.agenda-toggle {
+    flex: 0 0 auto;
+    margin-bottom: 0;
+    font-size: .72rem;
+    white-space: nowrap;
+}
+
+.agenda-toggle .form-check-input {
+    margin-top: .1em;
+    cursor: pointer;
+}
+
+.agenda-toggle-label {
+    cursor: pointer;
+}
+
+.agenda-card-items {
+    margin-top: .35rem;
+    margin-bottom: 0;
+}
+
+.agenda-empty {
+    padding: .5rem 0;
+}
+
 /* ---------- knihovna: seznam jednotek ---------- */
 #unitsList {
     max-height: calc(100vh - 17rem);
