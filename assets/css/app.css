@@ -170,6 +170,63 @@ button.calendar-day:not(:disabled):hover {
     top: 4.75rem;
 }
 
+/* ---------- kalendář: stav dne (fáze 12) ---------- */
+
+/* vlastní barvy mají přednost před .calendar-day i hoverem z bootstrapu */
+.calendar-day[data-state="done"] {
+    background-color: var(--bs-success-bg-subtle, #d1e7dd);
+    border-color: var(--bs-success, #198754);
+}
+
+.calendar-day[data-state="pending"] {
+    background-color: var(--bs-warning-bg-subtle, #fff3cd);
+    border-color: var(--bs-warning, #ffc107);
+}
+
+.calendar-day[data-state="missed"] {
+    background-color: var(--bs-danger-bg-subtle, #f8d7da);
+    border-color: var(--bs-danger, #dc3545);
+}
+
+/* vybraná buňka (klik -> openDay) drží rámeček i po překreslení */
+.calendar-day.is-selected {
+    box-shadow: inset 0 0 0 2px rgba(13, 110, 253, .55);
+}
+
+/* ---------- kalendář: ikony sportů v buňce (fáze 12) ---------- */
+.calendar-day-icons {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: .15rem;
+}
+
+.calendar-day-icon {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 1.15rem;
+    height: 1.15rem;
+    font-size: .7rem;
+    line-height: 1;
+    color: #0d6efd;
+    background-color: rgba(13, 110, 253, .1);
+    border-radius: .3rem;
+    cursor: help;
+}
+
+.calendar-day-icon .bi {
+    line-height: 1;
+}
+
+.calendar-day-more {
+    font-size: .68rem;
+    font-weight: 600;
+    line-height: 1;
+    color: #6c757d;
+    cursor: help;
+}
+
 /* ---------- knihovna: seznam jednotek ---------- */
 #unitsList {
     max-height: calc(100vh - 17rem);

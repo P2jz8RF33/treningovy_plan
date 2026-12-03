@@ -3,12 +3,20 @@
  *
  * Calendar.render(planId) načte detail plánu (GET /api/plans.php?id=N) a vykreslí
  * mřížku měsíců od date_from do date_to. Dny mimo rozsah plánu jsou šedé
- * a neklikatelné, dnešní den má zvýrazněný rámeček. Každá buňka má připravený
- * prostor `[data-role="day-body"]` pro ikony tréninků (fáze 13).
+ * a neklikatelné, dnešní den má zvýrazněný rámeček.
  *
- * Data o dnech a trénincích (GET plan_days / day_trainings) se načítají
- * tolerantně – endpointy vznikají ve fázi 11, do té doby se pracuje s prázdným
- * polem a kalendář kreslí jen z rozsahu date_from..date_to.
+ * Tréninky (fáze 11): GET /api/day_trainings.php?plan_id=N vrací pro každý
+ * trénink datum, plan_day_id, is_completed a DISTINCT ikony sportů. Podle nich
+ * buňka dne dostane stav (`data-state`, barva pozadí + rámečku), ikony sportů
+ * (max. 3 + „+N“) a klik zavolá Calendar.openDay() – modal dne přijde ve fázi 13.
+ *
+ * Stavy buňky: `none` (žádný trénink), `done` (vše splněno), `pending`
+ * (něco nesplněno, den ještě není pryč) a `missed` (něco nesplněno v minulosti).
+ *
+ * Názvy sportů k ikonám bere tooltip z číselníku GET /api/sport_types.php.
+ *
+ * Data o dnech (GET plan_days) se načítají tolerantně – endpoint zatím
+ * neexistuje (404), takže plan_day_id bereme z prvního tréninku daného dne.
  *
  * Markup se staví celý v JS (index.php obsahuje jen prázdný #view-calendar),
  * stejně jako to dělají modaly.
@@ -20,10 +28,36 @@ const Calendar = {
     ],
     WEEKDAYS: ['Po', 'Út', 'St', 'Čt', 'Pá', 'So', 'Ne'],
 
+    /** Kolik ikon sportů se vejde do buňky (zbytek se schová do „+N“). */
+    MAX_ICONS: 3,
+
+    /**
+     * Stavy buňky -> CSS třídy. Vlastní `is-*` třídy nesou sémantiku (a testují se),
+     * bootstrap utility drží konvenci zadání (bg-*-subtle / border-*).
+     */
+    STATE_CLASSES: {
+        done: ['is-done', 'bg-success-subtle', 'border-success'],
+        pending: ['is-pending', 'bg-warning-subtle', 'border-warning'],
+        missed: ['is-missed', 'bg-danger-subtle', 'border-danger']
+    },
+
     /** Detail aktuálního plánu a data pro buňky (plní render). */
     plan: null,
     days: [],
     dayTrainings: [],
+
+    /** Tréninky seskupené podle data: "YYYY-MM-DD" -> { date, planDayId, trainings }. */
+    trainingsByDate: new Map(),
+
+    /** Číselník sportů (ikona -> název) pro tooltipy; načítá se jednou. */
+    sports: [],
+    sportsLoaded: false,
+    sportNames: {},
+    sportSort: {},
+
+    /** Aktivní bootstrap tooltipy – před překreslením se musí uklidit. */
+    tooltips: [],
+    selectedDate: null,
 
     els: {},
     initialized: false,
@@ -86,6 +120,7 @@ const Calendar = {
             this.plan = null;
             this.days = [];
             this.dayTrainings = [];
+            this.trainingsByDate = new Map();
 
             this.renderMessage('Zatím žádný plán', 'Vytvoř ho tlačítkem „Nový plán“ v horní liště.');
 
@@ -107,6 +142,9 @@ const Calendar = {
         const days = await this.loadDays(id);
         const dayTrainings = await this.loadDayTrainings(id);
 
+        // číselník sportů je potřeba pro tooltipy ikon (načítá se jen jednou)
+        await this.loadSports();
+
         // mezitím se mohl vybrat jiný plán -> tento (pomalejší) výsledek zahodíme
         if (seq !== this.renderSeq) {
             return null;
@@ -115,13 +153,14 @@ const Calendar = {
         this.plan = plan;
         this.days = days;
         this.dayTrainings = dayTrainings;
+        this.trainingsByDate = this.groupTrainings(dayTrainings);
 
         this.renderPlan(plan);
 
         return plan;
     },
 
-    /** Detaily dnů plánu (plan_days) – endpoint vzniká ve fázi 11. */
+    /** Detaily dnů plánu (plan_days) – endpoint zatím neexistuje (404 -> []). */
     async loadDays(planId) {
         try {
             const data = await Api.get('/api/plan_days.php', { plan_id: planId });
@@ -132,7 +171,7 @@ const Calendar = {
         }
     },
 
-    /** Tréninky ve dnech plánu (day_trainings) – endpoint vzniká ve fázi 11. */
+    /** Tréninky ve dnech plánu (day_trainings, fáze 11) – chyba = prázdná mřížka. */
     async loadDayTrainings(planId) {
         try {
             const data = await Api.get('/api/day_trainings.php', { plan_id: planId });
@@ -141,6 +180,67 @@ const Calendar = {
         } catch (e) {
             return [];
         }
+    },
+
+    /**
+     * Číselník sportů (GET /api/sport_types.php) – z ikon udělá názvy pro tooltipy.
+     * Načítá se jednou za život stránky; při chybě se ikony zobrazí bez názvu.
+     */
+    async loadSports() {
+        if (this.sportsLoaded) {
+            return this.sports;
+        }
+
+        this.sportsLoaded = true;
+
+        try {
+            const data = await Api.get('/api/sport_types.php');
+            this.sports = Array.isArray(data) ? data : [];
+        } catch (e) {
+            this.sports = [];
+        }
+
+        this.sportNames = {};
+        this.sportSort = {};
+
+        this.sports.forEach((sport) => {
+            if (sport && sport.icon) {
+                this.sportNames[sport.icon] = sport.name;
+                this.sportSort[sport.icon] = Number(sport.sort) || 0;
+            }
+        });
+
+        return this.sports;
+    },
+
+    /**
+     * Seskupí tréninky podle data dne.
+     * @param {Array} list tréninky z GET /api/day_trainings.php?plan_id=N
+     * @returns {Map<string, {date: string, planDayId: number|null, trainings: Array}>}
+     */
+    groupTrainings(list) {
+        const map = new Map();
+
+        (Array.isArray(list) ? list : []).forEach((training) => {
+            const date = String((training && training.date) || '');
+
+            if (!date) {
+                return;
+            }
+
+            const bucket = map.get(date) || { date: date, planDayId: null, trainings: [] };
+
+            bucket.trainings.push(training);
+
+            // plan_day_id je pro celý den stejné – stačí první nenulové
+            if (bucket.planDayId === null && training.plan_day_id !== null && training.plan_day_id !== undefined) {
+                bucket.planDayId = Number(training.plan_day_id);
+            }
+
+            map.set(date, bucket);
+        });
+
+        return map;
     },
 
     /** Prázdná / chybová zpráva místo mřížky. */
@@ -173,12 +273,14 @@ const Calendar = {
         this.els.months.appendChild(card);
     },
 
-    /** Vykreslí karty měsíců pro celý rozsah plánu. */
+    /** Vykreslí karty měsíců pro celý rozsah plánu (se stavem dnů a ikonami sportů). */
     renderPlan(plan) {
         if (!this.els.months) {
             return;
         }
 
+        // staré tooltipy visí na elementech, které právě mažeme
+        this.disposeTooltips();
         this.els.months.textContent = '';
 
         const from = this.parse(plan.date_from);
@@ -194,6 +296,9 @@ const Calendar = {
         this.monthsBetween(from, to).forEach(({ year, month }) => {
             this.els.months.appendChild(this.buildMonth(year, month, from, to, today));
         });
+
+        this.highlightSelected();
+        this.initTooltips();
     },
 
     /** Seznam měsíců (year, month) od data do data, včetně krajních. */
@@ -277,9 +382,8 @@ const Calendar = {
     /**
      * Jedna buňka dne.
      *
-     * Buňky sousedního měsíce jsou jen výplň mřížky (padding) – vždy šedé
-     * a neklikatelné, takže každý den plánu je klikatelný právě jednou.
-     * Dnešek se zvýrazňuje jen ve svém vlastním měsíci.
+     * Buňka v rozsahu nese stav podle tréninků daného dne (`data-state`) a ikony
+     * sportů; klik na ni volá openDay() – modal dne dodá fáze 13.
      *
      * @param {Date} date
      * @param {Date} from   první den plánu
@@ -290,11 +394,14 @@ const Calendar = {
     buildDayCell(date, from, to, otherMonth, todayIso) {
         const value = this.iso(date);
         const inRange = !otherMonth && date >= from && date <= to;
+        const bucket = this.trainingsByDate.get(value) || null;
+        const state = inRange ? this.dayState(bucket, value, todayIso) : 'none';
 
         const cell = document.createElement('button');
         cell.type = 'button';
         cell.className = 'calendar-day';
         cell.setAttribute('data-date', value);
+        cell.setAttribute('data-state', state);
         cell.title = Ui.fmtDate(value);
 
         if (inRange) {
@@ -311,18 +418,229 @@ const Calendar = {
             cell.classList.add('is-today');
         }
 
+        // barva buňky podle stavu (zelená / žlutá / červená, jinak neutrální)
+        (this.STATE_CLASSES[state] || []).forEach((cls) => cell.classList.add(cls));
+
         const number = document.createElement('span');
         number.className = 'calendar-day-num';
         number.textContent = String(date.getDate());
 
-        // prostor pro ikony tréninků (fáze 13)
+        // prostor pro ikony tréninků
         const content = document.createElement('span');
         content.className = 'calendar-day-body';
         content.setAttribute('data-role', 'day-body');
 
+        if (inRange && bucket) {
+            this.buildDayIcons(this.sportIcons(bucket), content);
+        }
+
         cell.append(number, content);
 
+        if (inRange) {
+            // prázdný den (bez tréninku) nemá plan_day_id – modal si ho založí (fáze 13)
+            cell.addEventListener('click', () => this.openDay(bucket ? bucket.planDayId : null, value));
+        }
+
         return cell;
+    },
+
+    /**
+     * Stav buňky podle tréninků dne.
+     *
+     * - `none`    žádný trénink -> neutrální bílá
+     * - `done`    všechny is_completed -> zelená
+     * - `pending` něco nesplněno a den ještě není pryč -> žlutá
+     * - `missed`  něco nesplněno a den už je v minulosti -> červená
+     *
+     * @param {{trainings: Array}|null} bucket
+     * @param {string} value    datum buňky (YYYY-MM-DD)
+     * @param {string} todayIso dnešní datum (YYYY-MM-DD)
+     * @returns {string} none|done|pending|missed
+     */
+    dayState(bucket, value, todayIso) {
+        const trainings = (bucket && Array.isArray(bucket.trainings)) ? bucket.trainings : [];
+
+        if (!trainings.length) {
+            return 'none';
+        }
+
+        if (trainings.every((t) => this.isCompleted(t))) {
+            return 'done';
+        }
+
+        // ISO data jdou porovnávat jako řetězce (stejná délka i tvar)
+        return String(value) >= String(todayIso) ? 'pending' : 'missed';
+    },
+
+    /** is_completed z API (boolean) – tolerantně i 1 / "1". */
+    isCompleted(training) {
+        const flag = training ? training.is_completed : null;
+
+        return flag === true || flag === 1 || flag === '1';
+    },
+
+    /**
+     * DISTINCT ikony sportů všech tréninků dne, seřazené podle číselníku (sort).
+     * @param {{trainings: Array}} bucket
+     * @returns {string[]}
+     */
+    sportIcons(bucket) {
+        const icons = [];
+        const seen = new Set();
+
+        ((bucket && bucket.trainings) || []).forEach((training) => {
+            const list = Array.isArray(training.sport_icons) ? training.sport_icons : [];
+
+            list.forEach((icon) => {
+                const key = String(icon || '');
+
+                if (!key || seen.has(key)) {
+                    return;
+                }
+
+                seen.add(key);
+                icons.push(key);
+            });
+        });
+
+        const rank = (icon) => {
+            const sort = this.sportSort ? this.sportSort[icon] : undefined;
+
+            return typeof sort === 'number' ? sort : 999;
+        };
+
+        return icons.sort((a, b) => rank(a) - rank(b) || a.localeCompare(b));
+    },
+
+    /**
+     * Vykreslí do buňky ikony sportů: max. MAX_ICONS badge + „+N“ pro zbytek.
+     * Každý badge má tooltip s názvem sportu z číselníku.
+     *
+     * @param {string[]} icons např. ["bi-person-walking", "bi-water"]
+     * @param {HTMLElement} content element [data-role="day-body"]
+     */
+    buildDayIcons(icons, content) {
+        if (!icons.length || !content) {
+            return;
+        }
+
+        const wrap = document.createElement('span');
+        wrap.className = 'calendar-day-icons';
+
+        icons.slice(0, this.MAX_ICONS).forEach((icon) => {
+            const name = this.sportNames[icon] || 'Sport';
+
+            const badge = document.createElement('span');
+            badge.className = 'calendar-day-icon';
+            badge.setAttribute('data-icon', icon);
+            badge.setAttribute('data-bs-toggle', 'tooltip');
+            badge.setAttribute('role', 'img');
+            badge.setAttribute('aria-label', name);
+            badge.setAttribute('title', name);
+
+            const glyph = document.createElement('i');
+            glyph.className = 'bi ' + icon;
+
+            badge.appendChild(glyph);
+            wrap.appendChild(badge);
+        });
+
+        if (icons.length > this.MAX_ICONS) {
+            const rest = icons.length - this.MAX_ICONS;
+
+            const more = document.createElement('span');
+            more.className = 'calendar-day-more';
+            more.textContent = '+' + rest;
+            more.setAttribute('title', this.moreTitle(rest));
+
+            wrap.appendChild(more);
+        }
+
+        content.appendChild(wrap);
+    },
+
+    /** „+1“ -> „1 další sport“, „+3“ -> „3 další sporty“, „+5“ -> „5 dalších sportů“. */
+    moreTitle(count) {
+        if (count === 1) {
+            return '1 další sport';
+        }
+
+        return count < 5 ? count + ' další sporty' : count + ' dalších sportů';
+    },
+
+    /** Zapne bootstrap tooltipy na ikonách sportů (volá se po každém renderu). */
+    initTooltips() {
+        this.disposeTooltips();
+
+        if (!this.els.months || typeof bootstrap === 'undefined' || !bootstrap.Tooltip) {
+            return;
+        }
+
+        this.els.months.querySelectorAll('[data-bs-toggle="tooltip"]').forEach((el) => {
+            try {
+                this.tooltips.push(new bootstrap.Tooltip(el));
+            } catch (e) {
+                // tooltip je jen kosmetika – title atribut zůstává jako fallback
+            }
+        });
+    },
+
+    /** Uklidí tooltipy před překreslením mřížky. */
+    disposeTooltips() {
+        (this.tooltips || []).forEach((tip) => {
+            try {
+                tip.dispose();
+            } catch (e) {
+                // už je pryč
+            }
+        });
+
+        this.tooltips = [];
+    },
+
+    /**
+     * Klik na buňku dne – otevře modal dne (fáze 13).
+     * Zatím jen zaloguje data (Console.log) a označí vybranou buňku.
+     *
+     * @param {number|null} planDayId id dne plánu (null = den zatím nemá trénink)
+     * @param {string} date           YYYY-MM-DD
+     * @returns {object} payload (pro testy a budoucí modal)
+     */
+    openDay(planDayId, date) {
+        const value = String(date || '');
+        const bucket = this.trainingsByDate.get(value) || null;
+
+        const payload = {
+            plan_id: this.plan ? this.plan.id : null,
+            plan_day_id: (planDayId === null || planDayId === undefined) ? null : Number(planDayId),
+            date: value,
+            trainings: bucket ? bucket.trainings.length : 0
+        };
+
+        this.selectedDate = value;
+        this.highlightSelected();
+
+        // modal dne přijde ve fázi 13
+        console.log('Calendar.openDay', payload);
+
+        return payload;
+    },
+
+    /** Zvýrazní buňku posledního kliknutí (přežije i překreslení). */
+    highlightSelected() {
+        if (!this.els.months || !this.selectedDate) {
+            return;
+        }
+
+        this.els.months.querySelectorAll('.calendar-day.is-selected').forEach((el) => {
+            el.classList.remove('is-selected');
+        });
+
+        const cell = this.els.months.querySelector('.calendar-day[data-date="' + this.selectedDate + '"]');
+
+        if (cell) {
+            cell.classList.add('is-selected');
+        }
     },
 
     /** 0 = pondělí, 6 = neděle (getDay má 0 = neděle). */
