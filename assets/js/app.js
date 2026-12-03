@@ -4,7 +4,8 @@
  *
  * Plány: App.loadPlans() načte GET /api/plans.php, naplní dropdown a vybere
  * výchozí plán (is_default) nebo první v seznamu. App.selectPlan(id) přepne
- * aktuální plán; tlačítka v navbaru volají setDefaultPlan() / deletePlan().
+ * aktuální plán; tlačítka v navbaru volají setDefaultPlan() / deletePlan() /
+ * otevření CopyPlanModal (kopie plánu, fáze 17).
  *
  * Kalendář: App.refreshCalendar() překreslí views/calendar.js pro currentPlanId
  * a k tomu agendu dne (fáze 16). Volá se po výběru plánu, po smazání, při
@@ -76,6 +77,7 @@ const App = {
             planLabel: document.getElementById('planDropdownLabel'),
             planMenu: document.getElementById('plansDropdownMenu'),
             setDefaultBtn: document.getElementById('btnSetDefaultPlan'),
+            copyPlanBtn: document.getElementById('btnCopyPlan'),
             deletePlanBtn: document.getElementById('btnDeletePlan')
         };
 
@@ -94,6 +96,14 @@ const App = {
 
         if (this.els.setDefaultBtn) {
             this.els.setDefaultBtn.addEventListener('click', () => this.setDefaultPlan());
+        }
+
+        if (this.els.copyPlanBtn) {
+            this.els.copyPlanBtn.addEventListener('click', () => {
+                if (typeof CopyPlanModal !== 'undefined') {
+                    CopyPlanModal.open(this.currentPlan());
+                }
+            });
         }
 
         if (this.els.deletePlanBtn) {
@@ -211,6 +221,13 @@ const App = {
             if (icon) {
                 icon.className = 'bi ' + (isDefault ? 'bi-star-fill' : 'bi-star');
             }
+        }
+
+        if (this.els.copyPlanBtn) {
+            this.els.copyPlanBtn.disabled = !hasPlan;
+            this.els.copyPlanBtn.title = hasPlan
+                ? 'Zkopírovat plán „' + current.name + '“'
+                : 'Zkopírovat plán';
         }
 
         if (this.els.deletePlanBtn) {

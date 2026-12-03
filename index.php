@@ -73,6 +73,13 @@ $asset = static function (string $path) use ($base): string {
                 </button>
             </li>
             <li class="nav-item">
+                <button type="button" id="btnCopyPlan" class="btn btn-sm btn-light nav-icon-btn"
+                        disabled title="Zkopírovat plán">
+                    <i class="bi bi-clipboard"></i>
+                    <span class="d-none d-lg-inline">Zkopírovat plán</span>
+                </button>
+            </li>
+            <li class="nav-item">
                 <button type="button" id="btnDeletePlan" class="btn btn-sm btn-light nav-icon-btn text-danger"
                         disabled title="Smazat plán">
                     <i class="bi bi-trash"></i>
@@ -209,6 +216,61 @@ $asset = static function (string $path) use ($base): string {
     </div>
 </div>
 
+<!-- modal kopírování plánu (fáze 17) – markup drží index.php, plní ho assets/js/modals/copy_plan.js -->
+<div class="modal fade" id="copyPlanModal" tabindex="-1" aria-labelledby="copyPlanModalTitle" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content">
+            <form class="needs-validation" novalidate>
+                <div class="modal-header">
+                    <h5 class="modal-title" id="copyPlanModalTitle">Zkopírovat plán</h5>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Zavřít"></button>
+                </div>
+                <div class="modal-body">
+                    <div class="alert alert-danger d-none" data-role="error" role="alert"></div>
+                    <p class="mb-3">
+                        <span class="text-muted small d-block">Zdrojový plán</span>
+                        <strong data-role="source-name"></strong>
+                        <span class="text-muted small d-block" data-role="source-range"></span>
+                    </p>
+
+                    <div class="mb-3">
+                        <span class="form-label d-block">Kam zkopírovat</span>
+                        <div class="form-check">
+                            <input class="form-check-input" type="radio" name="copy_mode"
+                                   id="copyModeNextMonth" value="next_month" checked>
+                            <label class="form-check-label" for="copyModeNextMonth">Do příštího měsíce</label>
+                        </div>
+                        <div class="form-check">
+                            <input class="form-check-input" type="radio" name="copy_mode"
+                                   id="copyModeFromDate" value="from_date">
+                            <label class="form-check-label" for="copyModeFromDate">Od data…</label>
+                        </div>
+                    </div>
+
+                    <div class="mb-3 d-none" data-role="target-wrap">
+                        <label class="form-label" for="copyTargetDate">Datum od</label>
+                        <input type="date" class="form-control" id="copyTargetDate" name="target_date">
+                        <div class="invalid-feedback">Zadej datum, od kterého má kopie začínat.</div>
+                    </div>
+
+                    <div class="mb-3">
+                        <label class="form-label" for="copyPlanName">Název nového plánu</label>
+                        <input type="text" class="form-control" id="copyPlanName" name="name"
+                               maxlength="100" required>
+                        <div class="invalid-feedback">Zadej název plánu (max. 100 znaků).</div>
+                    </div>
+
+                    <p class="form-text mb-0" data-role="preview"></p>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-light" data-bs-dismiss="modal">Zrušit</button>
+                    <button type="submit" class="btn btn-primary" data-action="copy-save">Zkopírovat</button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+
 <div id="toastContainer"></div>
 
 <script>
@@ -226,6 +288,7 @@ $asset = static function (string $path) use ($base): string {
 <script src="<?= $asset('/assets/js/modals/plan.js') ?>"></script>
 <script src="<?= $asset('/assets/js/modals/day.js') ?>"></script>
 <script src="<?= $asset('/assets/js/modals/series.js') ?>"></script>
+<script src="<?= $asset('/assets/js/modals/copy_plan.js') ?>"></script>
 <script src="<?= $asset('/assets/js/app.js') ?>"></script>
 </body>
 </html>
