@@ -141,6 +141,8 @@ function csrf_token(): string
 
 /**
  * Ověří hlavičku X-CSRF-Token proti hodnotě v session.
+ * U multipart formulářů (nahrání souboru) se přijme i pole `csrf_token`
+ * v těle – některá prostředí hlavičku X-CSRF-Token zahodí.
  * Při neúspěchu ukončí request s 403.
  */
 function check_csrf(): void
@@ -156,6 +158,10 @@ function check_csrf(): void
                 break;
             }
         }
+    }
+
+    if ($sent === '' && isset($_POST['csrf_token']) && is_string($_POST['csrf_token'])) {
+        $sent = $_POST['csrf_token'];
     }
 
     $expected = $_SESSION['csrf_token'] ?? '';

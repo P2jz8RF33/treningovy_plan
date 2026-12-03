@@ -4,12 +4,14 @@
  *
  * POST   (multipart/form-data: file = soubor, day_training_id = id tréninku)
  *        ... nahrání GPX. CSRF se posílá v hlavičce X-CSRF-Token (Dropzone
- *            ji nastavuje v options.headers). Kontroluje se:
+ *            ji nastavuje v options.headers); jako záloha se přijme i pole
+ *            csrf_token v těle multipartu. Kontroluje se:
  *              - přípona .gpx
  *              - MIME (finfo): application/gpx+xml, application/xml, text/xml;
  *                GPX bez XML hlavičky hlásí finfo jako text/plain – pak musí
  *                obsah začínat elementem <gpx (jinak je odmítnut)
- *              - velikost <= MAX_UPLOAD_SIZE
+ *              - velikost <= MAX_UPLOAD_SIZE a <= upload_max_filesize /
+ *                post_max_size z php.ini (efektivní limit je v hlášce)
  *            Na disku dostane náhodné jméno (bin2hex(random_bytes(16)) . '.gpx'),
  *            v DB zůstává původní název kvůli stahování.
  * GET    ?file_id=N ... stažení souboru (Content-Disposition: attachment)
@@ -232,6 +234,68 @@ function gpx_format_size(int $bytes): string
 }
 
 /**
+ * Velikost z php.ini („2M“, „8M“, „512K“) v bajtech (0 = limit není).
+ */
+function gpx_ini_bytes(string $key): int
+{
+    $raw = trim((string) ini_get($key));
+
+    if ($raw === '') {
+        return 0;
+    }
+
+    $unit = strtolower(substr($raw, -1));
+    $num  = (float) $raw;
+
+    if ($unit === 'g') {
+        return (int) ($num * 1024 * 1024 * 1024);
+    }
+
+    if ($unit === 'm') {
+        return (int) ($num * 1024 * 1024);
+    }
+
+    if ($unit === 'k') {
+        return (int) ($num * 1024);
+    }
+
+    return (int) $num;
+}
+
+/**
+ * Efektivní maximum souboru = menší z MAX_UPLOAD_SIZE a limitů PHP
+ * (upload_max_filesize / post_max_size), aby hláška odpovídala realitě.
+ */
+function gpx_effective_max_size(): int
+{
+    $limits = [MAX_UPLOAD_SIZE];
+
+    foreach (['upload_max_filesize', 'post_max_size'] as $key) {
+        $bytes = gpx_ini_bytes($key);
+
+        if ($bytes > 0) {
+            $limits[] = $bytes;
+        }
+    }
+
+    return min($limits);
+}
+
+/**
+ * Když je tělo requestu větší než post_max_size, PHP zahodí $_POST i $_FILES –
+ * bez téhle kontroly by uživatel dostal matoucí „Chybí day_training_id“.
+ */
+function gpx_check_post_max_size(): void
+{
+    $length  = (int) ($_SERVER['CONTENT_LENGTH'] ?? 0);
+    $postMax = gpx_ini_bytes('post_max_size');
+
+    if ($length > 0 && $postMax > 0 && $length > $postMax && !$_POST && !$_FILES) {
+        json_err('Soubor je příliš velký (max ' . gpx_format_size(gpx_effective_max_size()) . ').', 400);
+    }
+}
+
+/**
  * ASCII varianta názvu pro hlavičku Content-Disposition (fallback pro staré klienty).
  */
 function gpx_ascii_filename(string $name): string
@@ -253,6 +317,8 @@ function gpx_ascii_filename(string $name): string
  */
 function gpx_upload(int $userId): array
 {
+    gpx_check_post_max_size();
+
     $rawTrainingId = $_POST['day_training_id'] ?? null;
 
     if (!is_scalar($rawTrainingId) || !ctype_digit((string) $rawTrainingId) || (int) $rawTrainingId < 1) {
@@ -271,7 +337,7 @@ function gpx_upload(int $userId): array
     $error  = (int) ($upload['error'] ?? UPLOAD_ERR_NO_FILE);
 
     if ($error === UPLOAD_ERR_INI_SIZE || $error === UPLOAD_ERR_FORM_SIZE) {
-        json_err('Soubor je příliš velký (max ' . gpx_format_size(MAX_UPLOAD_SIZE) . ').', 400);
+        json_err('Soubor je příliš velký (max ' . gpx_format_size(gpx_effective_max_size()) . ').', 400);
     }
 
     if ($error !== UPLOAD_ERR_OK) {
@@ -291,7 +357,7 @@ function gpx_upload(int $userId): array
     }
 
     if ($size > MAX_UPLOAD_SIZE) {
-        json_err('Soubor je příliš velký (max ' . gpx_format_size(MAX_UPLOAD_SIZE) . ').', 400);
+        json_err('Soubor je příliš velký (max ' . gpx_format_size(gpx_effective_max_size()) . ').', 400);
     }
 
     $originalName = gpx_clean_filename((string) ($upload['name'] ?? ''));

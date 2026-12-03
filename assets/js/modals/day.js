@@ -34,7 +34,10 @@ const DayModal = {
     /** Kolik položek šablony se ukáže v náhledu (zbytek = „…“). */
     MAX_PREVIEW_ITEMS: 5,
 
-    /** Max. velikost GPX v MB (shoduje se s MAX_UPLOAD_SIZE v config/config.php). */
+    /**
+     * Max. velikost GPX v MB (shoduje se s MAX_UPLOAD_SIZE v config/config.php).
+     * Server může mít nižší limit v php.ini – API pak vrátí hlášku s efektivním maximem.
+     */
     GPX_MAX_MB: 10,
 
     el: null,
@@ -65,6 +68,12 @@ const DayModal = {
 
     /** Aktivní Dropzone pro GPX v editaci (null = žádný). */
     dropzone: null,
+
+    /** Promise s CSRF tokenem, na kterou čeká Dropzone před odesláním souboru. */
+    csrfReady: null,
+
+    /** Už proběhl jeden pokus o nahrání GPX s obnoveným CSRF tokenem. */
+    gpxRetried: false,
 
     /** Rozsah ukládání editace: 'one' (jen tento den) / 'series' (celá řada). */
     editScope: 'one',
@@ -1430,7 +1439,10 @@ const DayModal = {
      * použije se skrytý file input se stejnou funkcí.
      */
     initDropzone(el) {
-        this.ensureCsrf();
+        this.gpxRetried = false;
+        // Nahrát soubor jde až ve chvíli, kdy je k dispozici CSRF token –
+        // jinak server request odmítne (403 „Neplatný CSRF token“).
+        this.csrfReady = this.ensureCsrf();
 
         if (typeof Dropzone === 'undefined' || typeof Dropzone !== 'function') {
             this.initFallbackInput(el);
@@ -1446,11 +1458,12 @@ const DayModal = {
                 maxFiles: 1,
                 maxFilesize: this.GPX_MAX_MB,
                 acceptedFiles: '.gpx',
-                autoProcessQueue: true,
+                autoProcessQueue: false,
                 addRemoveLinks: false,
                 dictDefaultMessage: 'Přetáhni GPX sem',
                 dictInvalidFileType: 'Nahrát lze jen GPX soubor (.gpx).',
                 dictFileTooBig: 'Soubor je příliš velký (max ' + this.GPX_MAX_MB + ' MB).',
+                dictMaxFilesExceeded: 'Nahrát lze jen jeden GPX soubor najednou.',
                 headers: { 'X-CSRF-Token': Api.csrf || '' }
             });
         } catch (e) {
@@ -1458,13 +1471,59 @@ const DayModal = {
             return;
         }
 
+        // Odeslání se spustí až s CSRF tokenem (tomu se v prohlížeči řídí fronta)
+        this.dropzone.on('addedfile', () => {
+            (this.csrfReady || this.ensureCsrf()).then(() => {
+                if (this.dropzone && this.dropzone.getQueuedFiles().length > 0) {
+                    this.dropzone.processQueue();
+                }
+            });
+        });
+
         this.dropzone.on('sending', (file, xhr, formData) => {
-            xhr.setRequestHeader('X-CSRF-Token', Api.csrf || '');
+            const token = Api.csrf || '';
+
+            xhr.setRequestHeader('X-CSRF-Token', token);
+            formData.append('csrf_token', token);
             formData.append('day_training_id', String(this.editTraining ? this.editTraining.id : ''));
         });
 
         this.dropzone.on('success', (file, response) => this.onGpxUploaded(response));
-        this.dropzone.on('error', (file, message) => this.showGpxError(this.gpxErrorMessage(message)));
+
+        this.dropzone.on('error', (file, message, xhr) => {
+            // Neplatný CSRF token (např. po restartu serveru nebo expiraci session):
+            // obnovit token a zkusit nahrání ještě jednou.
+            if (xhr && xhr.status === 403 && !this.gpxRetried) {
+                this.gpxRetried = true;
+                this.hideGpxError();
+                this.csrfReady = this.ensureCsrf(true);
+                this.csrfReady.then(() => {
+                    if (!this.dropzone) {
+                        return;
+                    }
+
+                    try {
+                        this.dropzone.removeAllFiles(true);
+                        this.dropzone.addFile(file);
+                    } catch (e) {
+                        this.showGpxError('Nahrání GPX selhalo, obnov stránku a zkus to znovu.');
+                    }
+                });
+
+                return;
+            }
+
+            this.showGpxError(this.gpxErrorMessage(message));
+
+            // ať jde nahrát jiný soubor (maxFiles: 1 by jinak držel ten chybný)
+            try {
+                if (this.dropzone) {
+                    this.dropzone.removeFile(file);
+                }
+            } catch (e) {
+                // soubor už ve frontě není
+            }
+        });
     },
 
     /** Náhrada Dropzone: skrytý file input + klik na plochu. */
@@ -1489,13 +1548,21 @@ const DayModal = {
         el.addEventListener('click', () => input.click());
     },
 
-    /** CSRF token pro Dropzone (hlavička) – když chybí, dotáhne se na pozadí. */
-    ensureCsrf() {
-        if (Api.csrf) {
-            return;
+    /**
+     * CSRF token pro nahrání souboru.
+     * @param {boolean} force true = token se má načíst znovu (např. po 403)
+     * @returns {Promise<string|null>}
+     */
+    ensureCsrf(force) {
+        if (force) {
+            Api.csrf = null;
         }
 
-        Api.init().catch(() => {});
+        if (Api.csrf) {
+            return Promise.resolve(Api.csrf);
+        }
+
+        return Api.init().catch(() => null);
     },
 
     /** Zruší předchozí Dropzone, aby nezůstaly navěšené handlery. */
@@ -1558,7 +1625,10 @@ const DayModal = {
         await this.reloadAfterGpx();
     },
 
-    /** Nahrání přes FormData (když není Dropzone, např. v testech). */
+    /**
+     * Nahrání přes FormData (bez Dropzone, nebo jako náhradní cesta).
+     * Když server odmítne CSRF token (403), jedenkrát se obnoví a pošle znovu.
+     */
     async uploadGpx(file) {
         if (!file) {
             return;
@@ -1569,21 +1639,48 @@ const DayModal = {
             return;
         }
 
-        const form = new FormData();
-        form.append('file', file);
-        form.append('day_training_id', String(this.editTraining ? this.editTraining.id : ''));
-
         try {
-            if (!Api.csrf) {
-                await Api.init();
+            const result = await this.postGpx(file);
+
+            if (!result.ok) {
+                throw new Error(result.error);
             }
 
-            const res = await fetch((Api.base || '') + '/api/upload_gpx.php', {
-                method: 'POST',
-                credentials: 'same-origin',
-                headers: { 'X-CSRF-Token': Api.csrf || '' },
-                body: form
-            });
+            const saved = result.file;
+            Ui.toast('GPX „' + (saved ? saved.filename : file.name) + '“ nahráno.');
+            await this.reloadAfterGpx();
+        } catch (e) {
+            this.showGpxError(e.message);
+        }
+    },
+
+    /**
+     * Odešle soubor na /api/upload_gpx.php a vrátí výsledek.
+     * @returns {Promise<{ok: boolean, error: string, file: object|null}>}
+     */
+    async postGpx(file) {
+        let error = 'Nahrání GPX selhalo.';
+
+        for (let attempt = 0; attempt < 2; attempt += 1) {
+            const token = await this.ensureCsrf(attempt > 0);
+            const form = new FormData();
+
+            form.append('file', file);
+            form.append('day_training_id', String(this.editTraining ? this.editTraining.id : ''));
+            form.append('csrf_token', token || '');
+
+            let res;
+
+            try {
+                res = await fetch((Api.base || '') + '/api/upload_gpx.php', {
+                    method: 'POST',
+                    credentials: 'same-origin',
+                    headers: token ? { 'X-CSRF-Token': token } : {},
+                    body: form
+                });
+            } catch (e) {
+                return { ok: false, error: 'Server neodpovídá, zkontroluj připojení.', file: null };
+            }
 
             const raw = await res.text();
             let json = null;
@@ -1594,17 +1691,23 @@ const DayModal = {
                 json = null;
             }
 
-            if (!json || json.ok !== true) {
-                throw new Error(json && json.error ? json.error : 'Nahrání GPX selhalo.');
+            if (json && json.ok === true) {
+                return {
+                    ok: true,
+                    error: '',
+                    file: json.data && json.data.file ? json.data.file : null
+                };
             }
 
-            const saved = json.data && json.data.file ? json.data.file : null;
+            error = json && json.error ? String(json.error) : 'Nahrání GPX selhalo.';
 
-            Ui.toast('GPX „' + (saved ? saved.filename : file.name) + '“ nahráno.');
-            await this.reloadAfterGpx();
-        } catch (e) {
-            this.showGpxError(e.message);
+            // 403 = neplatný CSRF token -> obnovit token a zkusit to znovu
+            if (res.status !== 403) {
+                return { ok: false, error, file: null };
+            }
         }
+
+        return { ok: false, error, file: null };
     },
 
     /** Po změně souborů obnoví karty dne i sekci GPX v otevřené editaci. */
@@ -1644,7 +1747,18 @@ const DayModal = {
         }
 
         try {
-            await Api.delete('/api/upload_gpx.php?file_id=' + id);
+            try {
+                await Api.delete('/api/upload_gpx.php?file_id=' + id);
+            } catch (e) {
+                // Neplatný CSRF token (např. po delší pauze) -> obnovit a zkusit znovu
+                if (e.status !== 403 || !/csrf/i.test(String(e.message || ''))) {
+                    throw e;
+                }
+
+                await this.ensureCsrf(true);
+                await Api.delete('/api/upload_gpx.php?file_id=' + id);
+            }
+
             Ui.toast('GPX smazáno.');
             this.hideGpxError();
         } catch (e) {
