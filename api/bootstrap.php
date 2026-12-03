@@ -143,7 +143,8 @@ function csrf_token(): string
  * Ověří hlavičku X-CSRF-Token proti hodnotě v session.
  * U multipart formulářů (nahrání souboru) se přijme i pole `csrf_token`
  * v těle – některá prostředí hlavičku X-CSRF-Token zahodí.
- * Při neúspěchu ukončí request s 403.
+ * Při neúspěchu ukončí request s 403 (důvod je v hlášce, ať se dá dohledat,
+ * proč token nesedí – chybějící cookie, vypršelá relace, jiný token).
  */
 function check_csrf(): void
 {
@@ -165,10 +166,26 @@ function check_csrf(): void
     }
 
     $expected = $_SESSION['csrf_token'] ?? '';
+    $cookieName = (string) session_name();
+    $hasCookie = isset($_COOKIE[$cookieName]) && is_string($_COOKIE[$cookieName]) && $_COOKIE[$cookieName] !== '';
 
-    if (!is_string($expected) || $expected === '' || $sent === '' || !hash_equals($expected, $sent)) {
-        json_err('Neplatný CSRF token. Obnov stránku a zkus to znovu.', 403);
+    if (is_string($expected) && $expected !== '' && $sent !== '' && hash_equals($expected, $sent)) {
+        return;
     }
+
+    if (!$hasCookie && $sent === '') {
+        $reason = 'request nemá token ani session cookie';
+    } elseif ($sent === '') {
+        $reason = 'request neobsahuje token';
+    } elseif (!$hasCookie) {
+        $reason = 'chybí session cookie (prohlížeč ji neposlal)';
+    } elseif (!is_string($expected) || $expected === '') {
+        $reason = 'relace vypršela';
+    } else {
+        $reason = 'token nesouhlasí s relací';
+    }
+
+    json_err('Neplatný CSRF token (' . $reason . '). Obnov stránku a zkus to znovu.', 403);
 }
 
 // ------------------------------------------------------------------

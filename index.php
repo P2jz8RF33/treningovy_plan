@@ -9,6 +9,21 @@ declare(strict_types=1);
 require_once __DIR__ . '/config/config.php';
 
 $base = rtrim(BASE_URL, '/'); // '' = relativní cesty
+
+// HTML shell se nesmí cachovat – jinak prohlížeč po nahrání na server použije
+// staré odkazy na JS/CSS (a starý frontend hlásí neplatný CSRF token).
+header('Cache-Control: no-cache, must-revalidate');
+
+/**
+ * Cesta k assetu s cache-bustingem (?v=<čas změny souboru>) – po nahrání nové
+ * verze na server si prohlížeč neveme starý soubor z cache.
+ */
+$asset = static function (string $path) use ($base): string {
+    $file = __DIR__ . $path;
+    $version = is_file($file) ? (string) filemtime($file) : '1';
+
+    return htmlspecialchars($base . $path . '?v=' . $version, ENT_QUOTES, 'UTF-8');
+};
 ?>
 <!DOCTYPE html>
 <html lang="cs">
@@ -17,10 +32,10 @@ $base = rtrim(BASE_URL, '/'); // '' = relativní cesty
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>Tréninkové plány</title>
 
-    <link rel="stylesheet" href="<?= htmlspecialchars($base, ENT_QUOTES, 'UTF-8') ?>/vendor/bootstrap/css/bootstrap.min.css">
-    <link rel="stylesheet" href="<?= htmlspecialchars($base, ENT_QUOTES, 'UTF-8') ?>/vendor/bootstrap-icons/bootstrap-icons.css">
-    <link rel="stylesheet" href="<?= htmlspecialchars($base, ENT_QUOTES, 'UTF-8') ?>/vendor/dropzone/dropzone.min.css">
-    <link rel="stylesheet" href="<?= htmlspecialchars($base, ENT_QUOTES, 'UTF-8') ?>/assets/css/app.css">
+    <link rel="stylesheet" href="<?= $asset('/vendor/bootstrap/css/bootstrap.min.css') ?>">
+    <link rel="stylesheet" href="<?= $asset('/vendor/bootstrap-icons/bootstrap-icons.css') ?>">
+    <link rel="stylesheet" href="<?= $asset('/vendor/dropzone/dropzone.min.css') ?>">
+    <link rel="stylesheet" href="<?= $asset('/assets/css/app.css') ?>">
 </head>
 <body>
 
@@ -199,18 +214,18 @@ $base = rtrim(BASE_URL, '/'); // '' = relativní cesty
 <script>
     window.APP_BASE = '<?= htmlspecialchars($base, ENT_QUOTES, 'UTF-8') ?>';
 </script>
-<script src="<?= htmlspecialchars($base, ENT_QUOTES, 'UTF-8') ?>/vendor/jquery/jquery.min.js"></script>
-<script src="<?= htmlspecialchars($base, ENT_QUOTES, 'UTF-8') ?>/vendor/bootstrap/js/bootstrap.bundle.min.js"></script>
-<script src="<?= htmlspecialchars($base, ENT_QUOTES, 'UTF-8') ?>/vendor/dropzone/dropzone.min.js"></script>
-<script src="<?= htmlspecialchars($base, ENT_QUOTES, 'UTF-8') ?>/assets/js/api.js"></script>
-<script src="<?= htmlspecialchars($base, ENT_QUOTES, 'UTF-8') ?>/assets/js/ui.js"></script>
-<script src="<?= htmlspecialchars($base, ENT_QUOTES, 'UTF-8') ?>/assets/js/views/calendar.js"></script>
-<script src="<?= htmlspecialchars($base, ENT_QUOTES, 'UTF-8') ?>/assets/js/views/library.js"></script>
-<script src="<?= htmlspecialchars($base, ENT_QUOTES, 'UTF-8') ?>/assets/js/modals/unit.js"></script>
-<script src="<?= htmlspecialchars($base, ENT_QUOTES, 'UTF-8') ?>/assets/js/modals/training.js"></script>
-<script src="<?= htmlspecialchars($base, ENT_QUOTES, 'UTF-8') ?>/assets/js/modals/plan.js"></script>
-<script src="<?= htmlspecialchars($base, ENT_QUOTES, 'UTF-8') ?>/assets/js/modals/day.js"></script>
-<script src="<?= htmlspecialchars($base, ENT_QUOTES, 'UTF-8') ?>/assets/js/modals/series.js"></script>
-<script src="<?= htmlspecialchars($base, ENT_QUOTES, 'UTF-8') ?>/assets/js/app.js"></script>
+<script src="<?= $asset('/vendor/jquery/jquery.min.js') ?>"></script>
+<script src="<?= $asset('/vendor/bootstrap/js/bootstrap.bundle.min.js') ?>"></script>
+<script src="<?= $asset('/vendor/dropzone/dropzone.min.js') ?>"></script>
+<script src="<?= $asset('/assets/js/api.js') ?>"></script>
+<script src="<?= $asset('/assets/js/ui.js') ?>"></script>
+<script src="<?= $asset('/assets/js/views/calendar.js') ?>"></script>
+<script src="<?= $asset('/assets/js/views/library.js') ?>"></script>
+<script src="<?= $asset('/assets/js/modals/unit.js') ?>"></script>
+<script src="<?= $asset('/assets/js/modals/training.js') ?>"></script>
+<script src="<?= $asset('/assets/js/modals/plan.js') ?>"></script>
+<script src="<?= $asset('/assets/js/modals/day.js') ?>"></script>
+<script src="<?= $asset('/assets/js/modals/series.js') ?>"></script>
+<script src="<?= $asset('/assets/js/app.js') ?>"></script>
 </body>
 </html>

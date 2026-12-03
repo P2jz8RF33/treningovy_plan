@@ -43,9 +43,10 @@ const Api = {
      * @param {string} method GET|POST|PUT|DELETE
      * @param {string} path   cesta začínající "/" (např. "/api/plans.php")
      * @param {object} data   u GET query string, u ostatních JSON body
+     * @param {boolean} retried true = obnova CSRF tokenu už jednou proběhla
      * @returns {Promise<*>}  vrací data z {"ok":true,"data":...}
      */
-    async request(method, path, data) {
+    async request(method, path, data, retried) {
         const opts = {
             method: method,
             credentials: 'same-origin',
@@ -90,8 +91,24 @@ const Api = {
         }
 
         if (json.ok !== true) {
-            const err = new Error(json.error || ('Chyba ' + res.status));
+            const message = json.error || ('Chyba ' + res.status);
+            const err = new Error(message);
             err.status = res.status;
+
+            // Vypršelá relace / neplatný CSRF token: načíst token znovu a zkusit
+            // to ještě jednou (jinak by po delší pauze selhalo každé ukládání).
+            if (res.status === 403 && /csrf/i.test(message) && !retried) {
+                this.csrf = null;
+
+                try {
+                    await this.init();
+                } catch (e) {
+                    throw err;
+                }
+
+                return this.request(method, path, data, true);
+            }
+
             throw err;
         }
 
