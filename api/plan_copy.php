@@ -14,8 +14,10 @@
  * Co se kopíruje:
  *   - plán           (user_id, is_default = 0, nové datumy)
  *   - plan_days      (každý den nového rozsahu, stejně jako POST /api/plans.php)
- *   - day_trainings  (name + sort_order; series_id/series_position/series_length
- *                     = NULL, is_completed = 0, completed_at = NULL)
+ *   - day_trainings  (name + sort_order, is_completed = 0, completed_at = NULL)
+ *   - řady tréninků  (nové series_id, přečíslované pozice 1..N) – kopie tvoří
+ *                    vlastní řadu, takže „Změnit/Smazat celou řadu“ funguje
+ *                    i v novém plánu, ale změny se nepřenášejí do zdroje
  *   - day_training_items (snapshot položek – název, sport, vzdálenost, čas, pozn.)
  * Co se NEKOPÍRUJE:
  *   - day_training_files (GPX) – nové tréninky začínají bez souborů
@@ -94,11 +96,14 @@ json_err('Neznámá akce – použij action=next_month nebo action=from_date.', 
 /**
  * Zkopíruje všechny aktivní denní tréninky zdrojového plánu do cílových dnů.
  *
- * Nový trénink má vždy is_completed = 0, completed_at = NULL a prázdné
- * series_* (kopie není členem původní řady). Soubory (GPX) se nekopírují.
+ * Nový trénink má vždy is_completed = 0 a completed_at = NULL. Řady se
+ * zachovávají: každá zdrojová řada dostane v kopii vlastní UUID a pozice
+ * 1..N, takže v novém plánu jde dál používat „Změnit v celé řadě“ /
+ * „Smazat celou řadu“, ale zásah zůstane jen v kopii (zdroj se nemění).
+ * Soubory (GPX) se nekopírují.
  *
  * @param array<string, int> $targetDays mapa datum -> plan_day_id nového plánu
- * @return array{trainings:int,items:int,skipped:int}
+ * @return array{trainings:int,items:int,skipped:int,series:int}
  */
 function copy_source_trainings(
     PDO $pdo,
@@ -109,7 +114,7 @@ function copy_source_trainings(
     int $offsetDays
 ): array {
     $stmt = $pdo->prepare(
-        'SELECT dt.id, dt.name, dt.sort_order, pd.date
+        'SELECT dt.id, dt.name, dt.sort_order, dt.series_id, pd.date
            FROM day_trainings dt
            JOIN plan_days pd ON pd.id = dt.plan_day_id
           WHERE pd.plan_id = :pid
@@ -127,7 +132,7 @@ function copy_source_trainings(
             (plan_day_id, user_id, name, series_id, series_position, series_length,
              is_completed, completed_at, sort_order, is_deleted, created_at, updated_at)
          VALUES
-            (:did, :uid, :name, NULL, NULL, NULL, 0, NULL, :sort, 0, NOW(), NOW())'
+            (:did, :uid, :name, :sid, :pos, :len, 0, NULL, :sort, 0, NOW(), NOW())'
     );
 
     // snapshot položek jedním dotazem (kopíruje se pořadí i hodnoty)
@@ -140,10 +145,10 @@ function copy_source_trainings(
           ORDER BY sort_order, id'
     );
 
-    $usedSort  = [];
-    $trainings = 0;
-    $items     = 0;
-    $skipped   = 0;
+    // 1. průchod – kam který trénink padne a kolik členů mají řady v kopii
+    $planned       = [];
+    $seriesMembers = [];
+    $skipped       = 0;
 
     foreach ($rows as $row) {
         $sourceDate = (string) $row['date'];
@@ -156,11 +161,53 @@ function copy_source_trainings(
             continue;
         }
 
-        $targetDayId = $targetDays[$targetDate];
+        $seriesId = $row['series_id'] === null ? null : (string) $row['series_id'];
+
+        if ($seriesId !== null) {
+            $seriesMembers[$seriesId] = ($seriesMembers[$seriesId] ?? 0) + 1;
+        }
+
+        $planned[] = [
+            'id'     => (int) $row['id'],
+            'name'   => (string) $row['name'],
+            'sort'   => (int) $row['sort_order'],
+            'day'    => $targetDays[$targetDate],
+            'series' => $seriesId,
+        ];
+    }
+
+    // 2. průchod – každá řada dostane vlastní UUID a pozice 1..N podle data;
+    // jediný člen řady v kopii řadu netvoří (nedal by se opakovat ani hromadně
+    // editovat), proto zůstane bez series_*
+    $seriesUuid  = [];
+    $seriesNext  = [];
+
+    foreach ($seriesMembers as $sourceSeriesId => $count) {
+        if ($count >= 2) {
+            $seriesUuid[$sourceSeriesId] = uuid_v4();
+            $seriesNext[$sourceSeriesId] = 0;
+        }
+    }
+
+    $usedSort  = [];
+    $trainings = 0;
+    $items     = 0;
+
+    foreach ($planned as $row) {
+        $targetDayId = $row['day'];
+        $seriesId    = null;
+        $seriesPos   = null;
+        $seriesLen   = null;
+
+        if ($row['series'] !== null && isset($seriesUuid[$row['series']])) {
+            $seriesId  = $seriesUuid[$row['series']];
+            $seriesPos = ++$seriesNext[$row['series']];
+            $seriesLen = $seriesMembers[$row['series']];
+        }
 
         // pořadí ze zdroje; když se dvě zdrojová data slijí do jednoho cílového
         // dne (zalomení 30./31. + 1 měsíc), nový trénink jde na konec dne
-        $sort = (int) $row['sort_order'];
+        $sort = $row['sort'];
 
         if (isset($usedSort[$targetDayId][$sort])) {
             $sort = $usedSort[$targetDayId] === []
@@ -173,19 +220,27 @@ function copy_source_trainings(
         $insertTraining->execute([
             'did'  => $targetDayId,
             'uid'  => $userId,
-            'name' => (string) $row['name'],
+            'name' => $row['name'],
+            'sid'  => $seriesId,
+            'pos'  => $seriesPos,
+            'len'  => $seriesLen,
             'sort' => $sort,
         ]);
 
         $newTrainingId = (int) $pdo->lastInsertId();
 
-        $insertItems->execute(['new' => $newTrainingId, 'src' => (int) $row['id']]);
+        $insertItems->execute(['new' => $newTrainingId, 'src' => $row['id']]);
 
         $items += $insertItems->rowCount();
         $trainings++;
     }
 
-    return ['trainings' => $trainings, 'items' => $items, 'skipped' => $skipped];
+    return [
+        'trainings' => $trainings,
+        'items'     => $items,
+        'skipped'   => $skipped,
+        'series'    => count($seriesUuid),
+    ];
 }
 
 /**
@@ -269,6 +324,7 @@ function copy_plan(
         'days_count'        => $daysCount,
         'copied_trainings'  => $stats['trainings'],
         'copied_items'      => $stats['items'],
+        'copied_series'     => $stats['series'],
         'skipped_trainings' => $stats['skipped'],
         'source_plan_id'    => (int) $source['id'],
         'mode'              => $mode,
@@ -459,5 +515,20 @@ function requested_action(array $body): string
     $action = $_GET['action'] ?? ($body['action'] ?? '');
 
     return is_string($action) ? strtolower(trim($action)) : '';
+}
+
+/**
+ * Náhodné UUID v4 pro series_id zkopírované řady.
+ * Stejná implementace jako uuid_v4() v /api/day_training_series.php – tamní
+ * endpoint ale nejde includovat (spouští hned svůj switch).
+ */
+function uuid_v4(): string
+{
+    $bytes = random_bytes(16);
+
+    $bytes[6] = chr((ord($bytes[6]) & 0x0f) | 0x40); // verze 4
+    $bytes[8] = chr((ord($bytes[8]) & 0x3f) | 0x80); // varianta RFC 4122
+
+    return vsprintf('%s%s-%s-%s-%s-%s%s%s', str_split(bin2hex($bytes), 4));
 }
 

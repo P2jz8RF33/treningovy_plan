@@ -13,6 +13,10 @@
  * Po uložení se obnoví dropdown (App.loadPlans) a přepne se na nový plán.
  * Náhled rozsahu se počítá tady (stejné zalomení měsíců jako v API), aby
  * uživatel viděl výsledné období ještě před uložením.
+ *
+ * Řady opakovaných tréninků se v kopii zakládají znovu pod novým UUID
+ * (pozice 1..N), takže „Změnit v celé řadě“ funguje i v novém plánu, ale
+ * zdrojový plán se nemění.
  */
 const CopyPlanModal = {
     /** Výchozí přípona názvu kopie (stejná jako v API). */
@@ -198,6 +202,17 @@ const CopyPlanModal = {
         return base.substring(0, room) + this.DEFAULT_SUFFIX;
     },
 
+    /** Skloňování počtu řad do toastu („1 řada“, „3 řady“, „7 řad“). */
+    seriesLabel(n) {
+        const count = Number(n) || 0;
+
+        if (count === 1) {
+            return '1 řada';
+        }
+
+        return count + (count >= 2 && count <= 4 ? ' řady' : ' řad');
+    },
+
     /** Zobrazí/skryje datum a přepočítá náhled podle zvoleného režimu. */
     renderMode() {
         const f = this.els();
@@ -352,9 +367,12 @@ const CopyPlanModal = {
             const count = created && typeof created.copied_trainings === 'number'
                 ? created.copied_trainings
                 : 0;
+            const series = created && created.copied_series ? created.copied_series : 0;
 
-            Ui.toast('Plán zkopírován – ' + count + ' tréninků, období '
-                + Ui.fmtDate(created.date_from) + ' – ' + Ui.fmtDate(created.date_to) + '.');
+            Ui.toast('Plán zkopírován – ' + count + ' tréninků'
+                + (series > 0 ? ' (' + this.seriesLabel(series) + ')' : '')
+                + ', období ' + Ui.fmtDate(created.date_from) + ' – '
+                + Ui.fmtDate(created.date_to) + '.');
             this.modal.hide();
 
             await App.loadPlans();
