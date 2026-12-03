@@ -19,6 +19,7 @@ $base = rtrim(BASE_URL, '/'); // '' = relativní cesty
 
     <link rel="stylesheet" href="<?= htmlspecialchars($base, ENT_QUOTES, 'UTF-8') ?>/vendor/bootstrap/css/bootstrap.min.css">
     <link rel="stylesheet" href="<?= htmlspecialchars($base, ENT_QUOTES, 'UTF-8') ?>/vendor/bootstrap-icons/bootstrap-icons.css">
+    <link rel="stylesheet" href="<?= htmlspecialchars($base, ENT_QUOTES, 'UTF-8') ?>/vendor/dropzone/dropzone.min.css">
     <link rel="stylesheet" href="<?= htmlspecialchars($base, ENT_QUOTES, 'UTF-8') ?>/assets/css/app.css">
 </head>
 <body>

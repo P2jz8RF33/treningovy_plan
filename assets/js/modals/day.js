@@ -15,6 +15,10 @@
  *   - 🗑 smazání (DELETE = soft delete); u člena řady volba „jen tento“ /
  *     „celou řadu“ (DELETE /api/day_training_series.php?series_id=UUID)
  *   - „Splněno“ = PUT ?action=completed
+ *   - 📎 GPX (fáze 15): v editaci je sekce GPX – Dropzone nahraje soubor
+ *     (POST /api/upload_gpx.php), u nahraného souboru jde stáhnout
+ *     (GET /api/upload_gpx.php?file_id=N) nebo smazat (DELETE téhož endpointu);
+ *     v patičce karty tlačítko GPX soubor stáhne
  *
  * Po každé změně se obnoví karty dne a překreslí kalendář (barvy + ikony).
  *
@@ -29,6 +33,9 @@ const DayModal = {
 
     /** Kolik položek šablony se ukáže v náhledu (zbytek = „…“). */
     MAX_PREVIEW_ITEMS: 5,
+
+    /** Max. velikost GPX v MB (shoduje se s MAX_UPLOAD_SIZE v config/config.php). */
+    GPX_MAX_MB: 10,
 
     el: null,
     modal: null,
@@ -56,6 +63,9 @@ const DayModal = {
     /** Šablona v editaci (null = edit modal není otevřený). */
     editTraining: null,
 
+    /** Aktivní Dropzone pro GPX v editaci (null = žádný). */
+    dropzone: null,
+
     /** Rozsah ukládání editace: 'one' (jen tento den) / 'series' (celá řada). */
     editScope: 'one',
 
@@ -67,6 +77,9 @@ const DayModal = {
     busyInsert: false,
     busyEdit: false,
     busyDelete: false,
+
+    /** Probíhá mazání GPX souboru. */
+    busyGpx: false,
 
     /** Jednorázová inicializace – napojí markup z index.php a vnořené modaly. */
     init() {
@@ -332,22 +345,12 @@ const DayModal = {
 
         card.appendChild(this.buildItems(training));
 
-        // --- patička: GPX placeholder + „Opakovat“ ---
+        // --- patička: GPX (stáhnout) + „Opakovat“ ---
         const footer = document.createElement('div');
         footer.className = 'day-training-footer';
 
-        // GPX (napojení přijde ve fázi 15)
-        const gpx = document.createElement('button');
-        gpx.type = 'button';
-        gpx.className = 'btn btn-sm btn-light day-training-gpx';
-        gpx.disabled = true;
-        gpx.title = 'GPX bude ve fázi 15';
-
-        const clip = document.createElement('i');
-        clip.className = 'bi bi-paperclip';
-
-        gpx.append(clip, document.createTextNode(' GPX'));
-        footer.appendChild(gpx);
+        // GPX (fáze 15): existuje-li soubor, tlačítko ho stáhne, jinak je neaktivní
+        footer.appendChild(this.gpxButton(training));
 
         // člen řady by založil druhou řadu – tlačítko se mu nenabízí
         if (!training.series_id) {
@@ -373,6 +376,64 @@ const DayModal = {
         btn.append(icon, document.createTextNode(' Opakovat'));
 
         return btn;
+    },
+
+    /* ---------------- GPX soubory (fáze 15) ---------------- */
+
+    /** Ikona Bootstrap Icons jako element `<i class="bi …">`. */
+    icon(iconClass) {
+        const icon = document.createElement('i');
+        icon.className = 'bi ' + iconClass;
+        icon.setAttribute('aria-hidden', 'true');
+
+        return icon;
+    },
+
+    /**
+     * Tlačítko GPX v patičce karty.
+     * Soubor existuje -> klik ho stáhne. Bez souboru je tlačítko neaktivní,
+     * protože se GPX nahrává v editaci tréninku.
+     */
+    gpxButton(training) {
+        const files = Array.isArray(training.files) ? training.files : [];
+        const file = files.length ? files[files.length - 1] : null;
+
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'btn btn-sm btn-light day-training-gpx';
+
+        if (file) {
+            btn.dataset.action = 'gpx';
+            btn.dataset.fileId = String(file.id);
+            btn.title = 'Stáhnout GPX: ' + file.filename;
+            btn.append(this.icon('bi-paperclip'), document.createTextNode(' ' + file.filename));
+
+            return btn;
+        }
+
+        btn.disabled = true;
+        btn.title = 'GPX nahraješ v editaci tréninku';
+        btn.append(this.icon('bi-paperclip'), document.createTextNode(' GPX'));
+
+        return btn;
+    },
+
+    /** Stáhne GPX (přímý odkaz – odpověď je soubor, ne JSON). */
+    downloadGpx(fileId) {
+        const id = Number(fileId);
+
+        if (!id) {
+            return;
+        }
+
+        const link = document.createElement('a');
+        link.href = (Api.base || '') + '/api/upload_gpx.php?file_id=' + id;
+        link.setAttribute('download', '');
+        link.rel = 'noopener';
+
+        document.body.appendChild(link);
+        link.click();
+        link.remove();
     },
 
     /** Seznam položek tréninku (ikona, název, vzdálenost · čas, poznámka). */
@@ -494,6 +555,8 @@ const DayModal = {
             this.removeTraining(training);
         } else if (btn.dataset.action === 'repeat') {
             this.openRepeat(training);
+        } else if (btn.dataset.action === 'gpx') {
+            this.downloadGpx(btn.dataset.fileId);
         }
     },
 
@@ -1084,6 +1147,12 @@ const DayModal = {
                 return;
             }
 
+            if (btn.dataset.action === 'gpx-delete') {
+                e.preventDefault();
+                this.deleteGpx(btn.dataset.fileId, btn);
+                return;
+            }
+
             if (btn.dataset.action === 'save-series') {
                 this.editScope = 'series';
             } else if (btn.dataset.action === 'save-one') {
@@ -1110,6 +1179,8 @@ const DayModal = {
             '        </div>',
             '        <p class="form-text">Položky se nedají přidávat ani odebírat – uprav jen jejich hodnoty.</p>',
             '        <div id="dayTrainingEditItems"></div>',
+            '        <div class="day-gpx" data-role="gpx"></div>',
+            '        <div class="alert alert-danger d-none mt-2 mb-0 py-2" data-role="gpx-error" role="alert"></div>',
             '        <p class="form-text mb-0 d-none" data-role="series-note"></p>',
             '        <div class="alert alert-danger d-none mt-3 mb-0" data-role="error" role="alert"></div>',
             '      </div>',
@@ -1136,6 +1207,8 @@ const DayModal = {
             saveOne: this.editEl.querySelector('[data-action="save-one"]'),
             saveSeries: this.editEl.querySelector('[data-action="save-series"]'),
             seriesNote: this.editEl.querySelector('[data-role="series-note"]'),
+            gpx: this.editEl.querySelector('[data-role="gpx"]'),
+            gpxError: this.editEl.querySelector('[data-role="gpx-error"]'),
             title: this.editEl.querySelector('.modal-title')
         };
     },
@@ -1175,6 +1248,8 @@ const DayModal = {
         }
 
         this.renderEditItems(training);
+        this.renderGpx(training);
+        this.hideGpxError();
         this.editForm.classList.remove('was-validated');
         this.editModal.show();
     },
@@ -1264,6 +1339,374 @@ const DayModal = {
 
         return col;
     },
+    /* ---------------- GPX v editaci tréninku (fáze 15) ---------------- */
+
+    /**
+     * Sekce GPX v editaci: seznam nahraných souborů (Stáhnout / Smazat),
+     * nebo dropzone pro nahrání nového.
+     */
+    renderGpx(training) {
+        const f = this.editFields();
+
+        if (!f.gpx) {
+            return;
+        }
+
+        this.destroyDropzone();
+        f.gpx.textContent = '';
+
+        const title = document.createElement('h6');
+        title.className = 'day-gpx-title';
+        title.textContent = 'GPX';
+        f.gpx.appendChild(title);
+
+        const files = Array.isArray(training.files) ? training.files : [];
+
+        if (files.length) {
+            files.forEach((file) => f.gpx.appendChild(this.gpxFileRow(file)));
+
+            const hint = document.createElement('p');
+            hint.className = 'form-text mb-0 mt-2';
+            hint.textContent = 'Nahraný soubor můžeš stáhnout nebo smazat.';
+            f.gpx.appendChild(hint);
+
+            return;
+        }
+
+        const dropzone = this.gpxDropzone();
+        f.gpx.appendChild(dropzone);
+        this.initDropzone(dropzone);
+    },
+
+    /** Řádek nahraného GPX: ikona, název, velikost, Stáhnout, Smazat. */
+    gpxFileRow(file) {
+        const row = document.createElement('div');
+        row.className = 'day-gpx-file';
+        row.dataset.fileId = String(file.id);
+
+        const name = document.createElement('span');
+        name.className = 'day-gpx-name';
+        name.textContent = file.filename;
+        name.title = file.filename;
+
+        const size = document.createElement('span');
+        size.className = 'day-gpx-size text-muted small';
+        size.textContent = this.formatSize(file.size);
+
+        const download = document.createElement('a');
+        download.className = 'btn btn-sm btn-light day-gpx-download';
+        download.href = (Api.base || '') + '/api/upload_gpx.php?file_id=' + file.id;
+        download.dataset.action = 'gpx-download';
+        download.setAttribute('download', '');
+        download.title = 'Stáhnout GPX';
+        download.append(this.icon('bi-download'), document.createTextNode(' Stáhnout'));
+
+        const remove = document.createElement('button');
+        remove.type = 'button';
+        remove.className = 'btn btn-sm btn-light text-danger day-gpx-delete';
+        remove.dataset.action = 'gpx-delete';
+        remove.dataset.fileId = String(file.id);
+        remove.title = 'Smazat GPX';
+        remove.append(this.icon('bi-trash'), document.createTextNode(' Smazat'));
+
+        row.append(this.icon('bi-paperclip'), name, size, download, remove);
+
+        return row;
+    },
+
+    /** Plocha dropzone (Dropzone si ji v initDropzone převezme). */
+    gpxDropzone() {
+        const el = document.createElement('div');
+        el.className = 'day-gpx-dropzone';
+        el.id = 'dayTrainingGpxDropzone';
+        el.dataset.role = 'gpx-dropzone';
+        el.textContent = 'Přetáhni GPX sem';
+
+        return el;
+    },
+
+    /**
+     * Zapne Dropzone (max 1 soubor, jen .gpx). Když knihovna načtená není,
+     * použije se skrytý file input se stejnou funkcí.
+     */
+    initDropzone(el) {
+        this.ensureCsrf();
+
+        if (typeof Dropzone === 'undefined' || typeof Dropzone !== 'function') {
+            this.initFallbackInput(el);
+            return;
+        }
+
+        // Dropzone jinak sám „adoptuje“ každý element s class="dropzone"
+        Dropzone.autoDiscover = false;
+
+        try {
+            this.dropzone = new Dropzone(el, {
+                url: (Api.base || '') + '/api/upload_gpx.php',
+                maxFiles: 1,
+                maxFilesize: this.GPX_MAX_MB,
+                acceptedFiles: '.gpx',
+                autoProcessQueue: true,
+                addRemoveLinks: false,
+                dictDefaultMessage: 'Přetáhni GPX sem',
+                dictInvalidFileType: 'Nahrát lze jen GPX soubor (.gpx).',
+                dictFileTooBig: 'Soubor je příliš velký (max ' + this.GPX_MAX_MB + ' MB).',
+                headers: { 'X-CSRF-Token': Api.csrf || '' }
+            });
+        } catch (e) {
+            this.initFallbackInput(el);
+            return;
+        }
+
+        this.dropzone.on('sending', (file, xhr, formData) => {
+            xhr.setRequestHeader('X-CSRF-Token', Api.csrf || '');
+            formData.append('day_training_id', String(this.editTraining ? this.editTraining.id : ''));
+        });
+
+        this.dropzone.on('success', (file, response) => this.onGpxUploaded(response));
+        this.dropzone.on('error', (file, message) => this.showGpxError(this.gpxErrorMessage(message)));
+    },
+
+    /** Náhrada Dropzone: skrytý file input + klik na plochu. */
+    initFallbackInput(el) {
+        const input = document.createElement('input');
+        input.type = 'file';
+        input.accept = '.gpx';
+        input.className = 'd-none';
+        input.dataset.role = 'gpx-input';
+
+        input.addEventListener('change', () => {
+            const file = input.files && input.files[0];
+
+            if (file) {
+                this.uploadGpx(file);
+            }
+
+            input.value = '';
+        });
+
+        el.appendChild(input);
+        el.addEventListener('click', () => input.click());
+    },
+
+    /** CSRF token pro Dropzone (hlavička) – když chybí, dotáhne se na pozadí. */
+    ensureCsrf() {
+        if (Api.csrf) {
+            return;
+        }
+
+        Api.init().catch(() => {});
+    },
+
+    /** Zruší předchozí Dropzone, aby nezůstaly navěšené handlery. */
+    destroyDropzone() {
+        if (this.dropzone && typeof this.dropzone.destroy === 'function') {
+            try {
+                this.dropzone.destroy();
+            } catch (e) {
+                // element už je pryč – není co řešit
+            }
+        }
+
+        this.dropzone = null;
+    },
+
+    /** Chybová hláška z Dropzone (string, nebo XHR s JSON odpovědí). */
+    gpxErrorMessage(message) {
+        if (typeof message === 'string') {
+            return message;
+        }
+
+        const xhr = message && message.xhr ? message.xhr : message;
+        const raw = xhr && typeof xhr.responseText === 'string' ? xhr.responseText : '';
+
+        if (raw) {
+            try {
+                const json = JSON.parse(raw);
+
+                if (json && json.error) {
+                    return String(json.error);
+                }
+            } catch (e) {
+                // nečitelná odpověď -> obecná hláška
+            }
+        }
+
+        return 'Nahrání GPX selhalo.';
+    },
+
+    /** Zpracuje odpověď API po nahrání (Dropzone vrací JSON jako string). */
+    async onGpxUploaded(response) {
+        let data = null;
+
+        try {
+            const json = typeof response === 'string' ? JSON.parse(response) : response;
+
+            data = json && json.ok === true ? json.data : null;
+        } catch (e) {
+            data = null;
+        }
+
+        const file = data && data.file ? data.file : null;
+
+        if (!file) {
+            this.showGpxError('Nahrání GPX selhalo.');
+            return;
+        }
+
+        Ui.toast('GPX „' + file.filename + '“ nahráno.');
+        await this.reloadAfterGpx();
+    },
+
+    /** Nahrání přes FormData (když není Dropzone, např. v testech). */
+    async uploadGpx(file) {
+        if (!file) {
+            return;
+        }
+
+        if (!/\.gpx$/i.test(String(file.name || ''))) {
+            this.showGpxError('Nahrát lze jen GPX soubor (.gpx).');
+            return;
+        }
+
+        const form = new FormData();
+        form.append('file', file);
+        form.append('day_training_id', String(this.editTraining ? this.editTraining.id : ''));
+
+        try {
+            if (!Api.csrf) {
+                await Api.init();
+            }
+
+            const res = await fetch((Api.base || '') + '/api/upload_gpx.php', {
+                method: 'POST',
+                credentials: 'same-origin',
+                headers: { 'X-CSRF-Token': Api.csrf || '' },
+                body: form
+            });
+
+            const raw = await res.text();
+            let json = null;
+
+            try {
+                json = JSON.parse(raw);
+            } catch (e) {
+                json = null;
+            }
+
+            if (!json || json.ok !== true) {
+                throw new Error(json && json.error ? json.error : 'Nahrání GPX selhalo.');
+            }
+
+            const saved = json.data && json.data.file ? json.data.file : null;
+
+            Ui.toast('GPX „' + (saved ? saved.filename : file.name) + '“ nahráno.');
+            await this.reloadAfterGpx();
+        } catch (e) {
+            this.showGpxError(e.message);
+        }
+    },
+
+    /** Po změně souborů obnoví karty dne i sekci GPX v otevřené editaci. */
+    async reloadAfterGpx() {
+        const id = this.editTraining ? Number(this.editTraining.id) : null;
+
+        await this.loadTrainings();
+
+        const training = id ? this.trainingById(id) : null;
+
+        if (training) {
+            this.editTraining = training;
+            this.renderGpx(training);
+        }
+
+        this.refreshCalendar();
+    },
+
+    /** Smazání GPX (soubor z disku i z DB) s potvrzením. */
+    async deleteGpx(fileId, button) {
+        const id = Number(fileId);
+
+        if (!id || this.busyGpx) {
+            return;
+        }
+
+        const ok = await Ui.confirm('Smazat GPX soubor?', 'Smazat');
+
+        if (!ok) {
+            return;
+        }
+
+        this.busyGpx = true;
+
+        if (button) {
+            button.disabled = true;
+        }
+
+        try {
+            await Api.delete('/api/upload_gpx.php?file_id=' + id);
+            Ui.toast('GPX smazáno.');
+            this.hideGpxError();
+        } catch (e) {
+            this.busyGpx = false;
+            this.showGpxError('Smazání GPX selhalo: ' + e.message);
+
+            if (button && button.isConnected) {
+                button.disabled = false;
+            }
+
+            return;
+        }
+
+        this.busyGpx = false;
+        await this.reloadAfterGpx();
+    },
+
+    /** Chyba sekce GPX v editaci (hlavní hláška modalu zůstává pro jiné chyby). */
+    showGpxError(message) {
+        const error = this.editFields().gpxError;
+
+        if (!error) {
+            this.showError(message);
+            return;
+        }
+
+        error.textContent = String(message || '');
+        error.classList.remove('d-none');
+    },
+
+    hideGpxError() {
+        const error = this.editFields().gpxError;
+
+        if (!error) {
+            return;
+        }
+
+        error.textContent = '';
+        error.classList.add('d-none');
+    },
+
+    /** Bajty -> „512 B“ / „1,2 kB“ / „3,4 MB“. */
+    formatSize(bytes) {
+        const num = Number(bytes);
+
+        if (!isFinite(num) || num <= 0) {
+            return '';
+        }
+
+        if (num < 1024) {
+            return Math.round(num) + ' B';
+        }
+
+        const kb = num / 1024;
+
+        if (kb < 1024) {
+            return (Math.round(kb * 10) / 10).toLocaleString('cs-CZ') + ' kB';
+        }
+
+        return (Math.round((kb / 1024) * 10) / 10).toLocaleString('cs-CZ') + ' MB';
+    },
+
 
     /**
      * Přečte editační řádky do pole items pro PUT ?action=items.

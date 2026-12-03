@@ -327,6 +327,92 @@ button.calendar-day:not(:disabled):hover {
     font-size: .78rem;
 }
 
+/* ---------- GPX v editaci tréninku (fáze 15) ---------- */
+.day-gpx {
+    margin-top: .75rem;
+    padding-top: .75rem;
+    border-top: 1px solid var(--app-border);
+}
+
+.day-gpx-title {
+    margin-bottom: .5rem;
+    font-size: .8rem;
+    font-weight: 600;
+    letter-spacing: .04em;
+    text-transform: uppercase;
+    color: #6c757d;
+}
+
+.day-gpx-file {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: .5rem;
+    padding: .35rem .5rem;
+    border: 1px solid var(--app-border);
+    border-radius: .5rem;
+    background: #f8f9fa;
+}
+
+.day-gpx-file + .day-gpx-file {
+    margin-top: .35rem;
+}
+
+.day-gpx-name {
+    flex: 1 1 8rem;
+    overflow: hidden;
+    font-size: .9rem;
+    font-weight: 500;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.day-gpx-size {
+    white-space: nowrap;
+}
+
+.day-gpx-download,
+.day-gpx-delete {
+    --bs-btn-padding-y: .15rem;
+    --bs-btn-padding-x: .4rem;
+    --bs-btn-line-height: 1;
+    font-size: .78rem;
+    white-space: nowrap;
+}
+
+.day-gpx-dropzone {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 70px;
+    padding: 1rem;
+    font-size: .9rem;
+    color: #6c757d;
+    text-align: center;
+    cursor: pointer;
+    background: #fff;
+    border: 2px dashed #ced4da;
+    border-radius: .5rem;
+    transition: border-color .15s ease, background-color .15s ease, color .15s ease;
+}
+
+.day-gpx-dropzone:hover,
+.day-gpx-dropzone.dz-drag-hover {
+    color: #0d6efd;
+    background: #f1f6ff;
+    border-color: #0d6efd;
+}
+
+.day-gpx-dropzone .dz-message {
+    margin: 0;
+    font-size: .9rem;
+}
+
+.day-gpx-dropzone .dz-preview {
+    margin: .25rem 0;
+    font-size: .85rem;
+}
+
 /* ---------- modal dne: výběr šablony ---------- */
 .pick-training-list {
     display: flex;
