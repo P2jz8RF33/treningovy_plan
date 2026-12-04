@@ -751,8 +751,8 @@ const Stats = {
     },
 
     /**
-     * Kumulativní řady pro časovou osu. Server posílá hodnoty po bucktech
-     * (den/týden/měsíc), tady se z nich dělá průběžný součet.
+     * Řady pro časovou osu. Server posílá u každého bucketu i průběžný součet
+     * (`cumulative`) – ten se použije přednostně; když chybí, sečte se tady.
      */
     timelineSeries(data, metric) {
         const planned = [];
@@ -761,8 +761,13 @@ const Stats = {
         let sumCompleted = 0;
 
         data.timeline.forEach((row) => {
-            sumPlanned += this.metricValue(row.planned, metric);
-            sumCompleted += this.metricValue(row.completed, metric);
+            if (row.cumulative) {
+                sumPlanned = this.metricValue(row.cumulative.planned, metric);
+                sumCompleted = this.metricValue(row.cumulative.completed, metric);
+            } else {
+                sumPlanned += this.metricValue(row.planned, metric);
+                sumCompleted += this.metricValue(row.completed, metric);
+            }
 
             const x = this.utcFromDate(row.date);
             planned.push([x, this.round(sumPlanned)]);

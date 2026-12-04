@@ -2,21 +2,23 @@
 /**
  * API – statistiky tréninků (fáze 22).
  *
- * GET ?plan_id=N&sport_id=N
+ * GET ?plan_id=N&sport_id=N&group_by=plan|sport|day
  *   ... agregace naplánovaného a odtrénovaného objemu z denních tréninků
  *       (day_trainings + snapshot day_training_items). Odpověď:
  *         filters   – použité filtry, dnešní datum, rozsah, bucket časové osy,
  *                     plány a sporty pro dropdowny
  *         kpi       – planned / completed / remaining / missed + success_rate
- *         timeline  – hodnoty po dnech (u dlouhých rozsahů po týdnech/měsících),
- *                     klient z nich skládá kumulativní součet
+ *         timeline  – hodnoty po dnech (u dlouhých rozsahů po týdnech/měsících)
+ *                     včetně průběžného součtu (`cumulative`) – ten počítá
+ *                     server, klient ho jen vykreslí
  *         breakdown – rozpad podle plánu / sportu / dne + total (patička)
  *
- * `group_by` se neposílá, odvodí se z filtrů (jediné správné rozlišení):
- *   bez filtrů          -> 'sport' (všechny plány, rozpad podle sportu)
- *   jen sport_id        -> 'plan'
+ * `group_by` je nepovinný: když chybí (nebo je nesmyslný), odvodí se z filtrů:
+ *   bez filtrů          -> 'plan'  (všechny plány, rozpad podle plánu)
  *   jen plan_id         -> 'sport'
+ *   jen sport_id        -> 'plan'
  *   plan_id + sport_id  -> 'day'   (poslední úroveň drilldownu)
+ * Explicitní hodnota z URL má přednost – hodí se pro API i pro testy.
  *
  * Pravidla výpočtu:
  *  - úspěšnost = odtrénované / naplánované tréninky, ale jen tréninky
@@ -39,6 +41,9 @@ $userId = current_user_id();
 $planId  = optional_id_param('plan_id');
 $sportId = optional_id_param('sport_id');
 
+// Nepovinné vynucení úrovně rozpadu; prázdné / neplatné = odvodit z filtrů.
+$groupByParam = optional_group_by_param();
+
 // Dnešní datum počítá server (stejně jako agenda) – prohlížeč a DB se tak
 // nerozejdou v časovém pásmu.
 $today = (string) db()->query('SELECT CURDATE()')->fetchColumn();
@@ -52,12 +57,17 @@ if ($planId !== null && !in_array($planId, array_column($plans, 'id'), true)) {
 
 $sports = list_scope_sports($userId, $planId);
 
-// Vybraný sport musí zůstat v dropdownu, i když v datech není (např. po
-// smazání tréninků) – jinak by UI ztratilo aktivní filtr.
-if ($sportId !== null && !in_array($sportId, array_column($sports, 'id'), true)) {
+if ($sportId !== null) {
     $extra = fetch_sport_type($sportId);
 
-    if ($extra !== null) {
+    // Sport mimo číselník = 404 (stejná logika jako u plánu).
+    if ($extra === null) {
+        json_err('Sport nenalezen.', 404);
+    }
+
+    // Vybraný sport musí zůstat v dropdownu, i když v datech není (např. po
+    // smazání tréninků) – jinak by UI ztratilo aktivní filtr.
+    if (!in_array($sportId, array_column($sports, 'id'), true)) {
         $sports[] = $extra;
     }
 }
@@ -81,7 +91,7 @@ if ($sportId !== null) {
     ));
 }
 
-json_ok(aggregate_stats($plans, $sports, $trainings, $items, $planId, $sportId, $today));
+json_ok(aggregate_stats($plans, $sports, $trainings, $items, $planId, $sportId, $groupByParam, $today));
 
 // =================================================================
 // Agregace
@@ -94,6 +104,7 @@ json_ok(aggregate_stats($plans, $sports, $trainings, $items, $planId, $sportId, 
  * @param array<int, array<string, mixed>> $sports sporty v rozsahu (do dropdownu)
  * @param array<int, array<string, mixed>> $trainings
  * @param array<int, array<string, mixed>> $items
+ * @param string|null $groupBy vynucená úroveň rozpadu (null = odvodit z filtrů)
  * @return array<string, mixed>
  */
 function aggregate_stats(
@@ -103,9 +114,10 @@ function aggregate_stats(
     array $items,
     ?int $planId,
     ?int $sportId,
+    ?string $groupBy,
     string $today
 ): array {
-    $groupBy = resolve_group_by($planId, $sportId);
+    $groupBy = resolve_group_by($planId, $sportId, $groupBy);
 
     $planNames = [];
 
@@ -394,15 +406,22 @@ function diff_metrics(array $planned, array $completed): array
 // =================================================================
 
 /**
- * Úroveň rozpadu podle filtrů (viz dokumentace nahoře).
+ * Úroveň rozpadu: explicitní `group_by` z URL, jinak podle filtrů
+ * (viz dokumentace nahoře).
  */
-function resolve_group_by(?int $planId, ?int $sportId): string
+function resolve_group_by(?int $planId, ?int $sportId, ?string $requested = null): string
 {
+    $allowed = ['plan', 'sport', 'day'];
+
+    if ($requested !== null && in_array($requested, $allowed, true)) {
+        return $requested;
+    }
+
     if ($planId !== null && $sportId !== null) {
         return 'day';
     }
 
-    return $sportId !== null ? 'plan' : 'sport';
+    return $planId === null ? 'plan' : 'sport';
 }
 
 /**
@@ -529,7 +548,9 @@ function resolve_bucket(string $from, string $to): string
 }
 
 /**
- * Posčítá dny do bucketů (den / týden od pondělí / měsíc od prvního dne).
+ * Posčítá dny do bucketů (den / týden od pondělí / měsíc od prvního dne)
+ * a doplní průběžný součet (`cumulative`) – kumulativ se počítá tady, aby si
+ * ho klient (graf) nemusel skládat sám a nikdy se nerozešel s tabulkou.
  *
  * @param array<string, array<string, mixed>> $dayRows
  * @return array<int, array<string, mixed>>
@@ -557,7 +578,22 @@ function build_timeline(array $dayRows, string $bucket): array
 
     ksort($buckets);
 
-    return array_values($buckets);
+    $timeline  = [];
+    $cumulated = ['planned' => zero_metrics(), 'completed' => zero_metrics()];
+
+    foreach ($buckets as $bucketRow) {
+        sum_metrics($cumulated['planned'], $bucketRow['planned']);
+        sum_metrics($cumulated['completed'], $bucketRow['completed']);
+
+        $bucketRow['cumulative'] = [
+            'planned'   => $cumulated['planned'],
+            'completed' => $cumulated['completed'],
+        ];
+
+        $timeline[] = $bucketRow;
+    }
+
+    return $timeline;
 }
 
 /**
@@ -754,4 +790,21 @@ function optional_id_param(string $key): ?int
     }
 
     return $id;
+}
+
+/**
+ * Nepovinná úroveň rozpadu z URL (plan|sport|day).
+ *
+ * Neplatná hodnota se nehlásí chybou – spadne na default podle filtrů
+ * (viz resolve_group_by), aby si starý odkaz vždy vykreslil něco smysluplného.
+ */
+function optional_group_by_param(): ?string
+{
+    if (!isset($_GET['group_by']) || !is_string($_GET['group_by']) || $_GET['group_by'] === '') {
+        return null;
+    }
+
+    $value = strtolower(trim($_GET['group_by']));
+
+    return in_array($value, ['plan', 'sport', 'day'], true) ? $value : null;
 }

@@ -148,6 +148,7 @@ CREATE TABLE IF NOT EXISTS day_training_items (
     note            VARCHAR(255) DEFAULT NULL,
     PRIMARY KEY (id),
     KEY idx_day_training_items_day_training (day_training_id, sort_order),
+    KEY idx_day_training_items_sport (sport_type_id),
     CONSTRAINT fk_day_training_items_day_training
         FOREIGN KEY (day_training_id) REFERENCES day_trainings (id)
         ON DELETE CASCADE ON UPDATE CASCADE
