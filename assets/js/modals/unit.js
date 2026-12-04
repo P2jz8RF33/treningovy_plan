@@ -3,7 +3,8 @@
  *
  * Modal se vytváří až při prvním použití (markup v JS, ať zůstává index.php čitelný).
  * Ukládání: POST /api/training_units.php (nová) nebo PUT ?id=N (existující).
- * Čas se zadává jako "mm:ss" nebo "hh:mm:ss", na server jde v sekundách.
+ * Čas se zadává jako <input type="time"> (hodiny:minuty) po 5 minutách,
+ * na server jde v sekundách.
  */
 const UnitModal = {
     el: null,
@@ -73,9 +74,10 @@ const UnitModal = {
             '          </div>',
             '          <div class="col-6">',
             '            <label class="form-label" for="unitTime">Čas</label>',
-            '            <input type="text" class="form-control" id="unitTime" name="time_s"',
-            '                   placeholder="mm:ss nebo hh:mm:ss" autocomplete="off">',
-            '            <div class="invalid-feedback">Zadej čas jako mm:ss nebo hh:mm:ss.</div>',
+            '            <input type="time" class="form-control" id="unitTime" name="time_s"',
+            '                   step="300" min="00:00" autocomplete="off">',
+            '            <div class="invalid-feedback">Zadej čas jako hodiny:minuty.</div>',
+            '            <div class="form-text">Po 5 minutách.</div>',
             '          </div>',
             '        </div>',
             '        <div class="mb-0">',
@@ -146,7 +148,10 @@ const UnitModal = {
         f.distance.value = (unit && unit.distance_m !== null && unit.distance_m !== undefined)
             ? String(unit.distance_m)
             : '';
-        f.time.value = (unit && unit.time_s) ? this.formatTime(unit.time_s) : '';
+        // krok po 5 minutách; starší uložené časy nemusí být v krocích -> jemnější
+        const timeStep = (unit && unit.time_s) ? Ui.timeInputStep(unit.time_s) : Ui.TIME_STEP;
+        f.time.step = String(timeStep);
+        f.time.value = (unit && unit.time_s) ? Ui.timeInputValue(unit.time_s, timeStep) : '';
         f.note.value = (unit && unit.note) ? unit.note : '';
 
         this.form.classList.remove('was-validated');
@@ -157,66 +162,24 @@ const UnitModal = {
         this.modal.show();
     },
 
-    /** 3900 -> "1:05:00", 330 -> "05:30". */
-    formatTime(seconds) {
-        const total = Math.max(0, Math.floor(Number(seconds) || 0));
-        const pad = (n) => String(n).padStart(2, '0');
-        const h = Math.floor(total / 3600);
-        const m = Math.floor((total % 3600) / 60);
-        const s = total % 60;
-
-        return h > 0 ? h + ':' + pad(m) + ':' + pad(s) : pad(m) + ':' + pad(s);
-    },
-
     /**
-     * "mm:ss" / "hh:mm:ss" -> sekundy.
-     * @returns {{ok: boolean, value: (number|null)}}
+     * Odešle formulář (POST nebo PUT) a při úspěchu obnoví seznam.
      */
-    parseTime(text) {
-        const raw = String(text === null || text === undefined ? '' : text).trim();
-        if (raw === '') {
-            return { ok: true, value: null };
-        }
-
-        const parts = raw.split(':');
-        if (parts.length < 2 || parts.length > 3) {
-            return { ok: false, value: null };
-        }
-
-        const trimmed = parts.map((part) => part.trim());
-        if (!trimmed.every((part) => /^\d{1,3}$/.test(part))) {
-            return { ok: false, value: null };
-        }
-
-        const nums = trimmed.map((part) => Number(part));
-
-        if (nums.length === 2) {
-            if (nums[1] > 59) {
-                return { ok: false, value: null };
-            }
-            return { ok: true, value: nums[0] * 60 + nums[1] };
-        }
-
-        if (nums[1] > 59 || nums[2] > 59) {
-            return { ok: false, value: null };
-        }
-
-        return { ok: true, value: nums[0] * 3600 + nums[1] * 60 + nums[2] };
-    },
-
-    /** Odešle formulář (POST nebo PUT) a při úspěchu obnoví seznam. */
     async save() {
         if (this.saving) {
             return;
         }
 
         const f = this.fields();
-        const parsed = this.parseTime(f.time.value);
+        const parsed = Ui.parseTimeInput(f.time.value);
+        // krok pole (5 min, u starších uložených časů jemnější) musí na čas sednout
+        const step = Number(f.time.step) || Ui.TIME_STEP;
+        const timeOk = parsed.ok && (parsed.value === null || parsed.value % step === 0);
 
-        f.time.classList.toggle('is-invalid', !parsed.ok);
+        f.time.classList.toggle('is-invalid', !timeOk);
         this.form.classList.add('was-validated');
 
-        if (!parsed.ok || !this.form.checkValidity()) {
+        if (!timeOk || !this.form.checkValidity()) {
             return;
         }
 

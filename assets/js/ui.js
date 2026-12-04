@@ -196,6 +196,60 @@ const Ui = {
         return h > 0 ? h + ':' + pad(m) + ':' + pad(s) : m + ':' + pad(s);
     },
 
+    /** Krok zadávání času ve formulářích: 5 minut (v sekundách). */
+    TIME_STEP: 300,
+
+    /**
+     * Krok pro <input type="time"> podle uloženého času.
+     * Nové časy se zadávají po 5 minutách, starší uložené hodnoty
+     * (např. 13:00 nebo 12:30) zůstanou přesné, jen s jemnějším krokem.
+     */
+    timeInputStep(seconds) {
+        const total = Math.max(0, Math.floor(Number(seconds) || 0));
+
+        if (total % 300 === 0) {
+            return 300;
+        }
+
+        return (total % 60 === 0) ? 60 : 1;
+    },
+
+    /**
+     * Sekundy -> hodnota pro <input type="time">.
+     * "hh:mm", při kroku 1 i "hh:mm:ss" (aby se uložené sekundy neztratily).
+     * Víc než 23:59:59 input neumí, takže se hodnota ořízne.
+     */
+    timeInputValue(seconds, step) {
+        const total = Math.min(23 * 3600 + 59 * 60 + 59, Math.max(0, Math.floor(Number(seconds) || 0)));
+        const pad = (n) => String(n).padStart(2, '0');
+        const hhmm = pad(Math.floor(total / 3600)) + ':' + pad(Math.floor((total % 3600) / 60));
+
+        return Number(step) === 1 ? hhmm + ':' + pad(total % 60) : hhmm;
+    },
+
+    /**
+     * Hodnota z <input type="time"> ("hh:mm" / "hh:mm:ss") -> sekundy.
+     * @returns {{ok: boolean, value: (number|null)}}
+     */
+    parseTimeInput(text) {
+        const raw = String(text === null || text === undefined ? '' : text).trim();
+
+        if (raw === '') {
+            return { ok: true, value: null };
+        }
+
+        const match = raw.match(/^(\d{1,2}):([0-5]\d)(?::([0-5]\d))?$/);
+
+        if (!match) {
+            return { ok: false, value: null };
+        }
+
+        return {
+            ok: true,
+            value: Number(match[1]) * 3600 + Number(match[2]) * 60 + Number(match[3] || 0)
+        };
+    },
+
     /**
      * Metry -> "850 m" nebo "5,2 km". Prázdné/neplatné -> "".
      */

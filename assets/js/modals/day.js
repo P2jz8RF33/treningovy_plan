@@ -1307,10 +1307,16 @@ const DayModal = {
         const grid = document.createElement('div');
         grid.className = 'row g-2';
 
+        const timeStep = item.time_s ? Ui.timeInputStep(item.time_s) : Ui.TIME_STEP;
+        const timeField = this.editField('time_s', 'Čas', 'time',
+            item.time_s ? Ui.timeInputValue(item.time_s, timeStep) : '', '', 'col-6 col-sm-4');
+        // starší uložené časy nemusí být v krocích po 5 min -> jemnější krok
+        timeField.querySelector('input').step = String(timeStep);
+
         grid.append(
             this.editField('name', 'Název', 'text', item.name || '', '', 'col-12'),
             this.editField('distance_m', 'Vzdálenost (m)', 'number', item.distance_m, '0', 'col-12 col-sm-4'),
-            this.editField('time_s', 'Čas', 'text', item.time_s ? this.formatTime(item.time_s) : '', 'mm:ss', 'col-6 col-sm-4'),
+            timeField,
             this.editField('note', 'Poznámka', 'text', item.note || '', '', 'col-6 col-sm-4')
         );
 
@@ -1345,6 +1351,11 @@ const DayModal = {
         if (field === 'distance_m') {
             input.min = '0';
             input.step = '1';
+        }
+
+        if (type === 'time') {
+            input.min = '00:00';
+            input.step = String(Ui.TIME_STEP);
         }
 
         col.append(labelEl, input);
@@ -1881,7 +1892,7 @@ const DayModal = {
     collectEditItems() {
         const rows = Array.from(this.editEl.querySelectorAll('.day-edit-item'));
         const items = [];
-        let timeOk = true;
+        let allOk = true;
 
         rows.forEach((row) => {
             const name = row.querySelector('[data-field="name"]');
@@ -1889,11 +1900,15 @@ const DayModal = {
             const time = row.querySelector('[data-field="time_s"]');
             const note = row.querySelector('[data-field="note"]');
 
-            const parsed = this.parseTime(time.value);
-            time.classList.toggle('is-invalid', !parsed.ok);
+            const parsed = Ui.parseTimeInput(time.value);
+            // krok pole (5 min, u starších časů jemnější) musí na zadaný čas sednout
+            const step = Number(time.step) || Ui.TIME_STEP;
+            const timeOk = parsed.ok && (parsed.value === null || parsed.value % step === 0);
 
-            if (!parsed.ok) {
-                timeOk = false;
+            time.classList.toggle('is-invalid', !timeOk);
+
+            if (!timeOk) {
+                allOk = false;
             }
 
             const nameValue = name.value.trim();
@@ -1908,7 +1923,7 @@ const DayModal = {
             });
         });
 
-        return timeOk ? items : null;
+        return allOk ? items : null;
     },
 
     /**
@@ -2053,57 +2068,6 @@ const DayModal = {
                 }
             }
         }
-    },
-
-    /** 3900 -> "1:05:00", 330 -> "05:30" (stejné jako UnitModal). */
-    formatTime(seconds) {
-        const total = Math.max(0, Math.floor(Number(seconds) || 0));
-        const pad = (n) => String(n).padStart(2, '0');
-        const h = Math.floor(total / 3600);
-        const m = Math.floor((total % 3600) / 60);
-        const s = total % 60;
-
-        return h > 0 ? h + ':' + pad(m) + ':' + pad(s) : pad(m) + ':' + pad(s);
-    },
-
-    /**
-     * "mm:ss" / "hh:mm:ss" -> sekundy (prázdné = null).
-     * @returns {{ok: boolean, value: (number|null)}}
-     */
-    parseTime(text) {
-        const raw = String(text === null || text === undefined ? '' : text).trim();
-
-        if (raw === '') {
-            return { ok: true, value: null };
-        }
-
-        const parts = raw.split(':');
-
-        if (parts.length < 2 || parts.length > 3) {
-            return { ok: false, value: null };
-        }
-
-        const trimmed = parts.map((part) => part.trim());
-
-        if (!trimmed.every((part) => /^\d{1,3}$/.test(part))) {
-            return { ok: false, value: null };
-        }
-
-        const nums = trimmed.map((part) => Number(part));
-
-        if (nums.length === 2) {
-            if (nums[1] > 59) {
-                return { ok: false, value: null };
-            }
-
-            return { ok: true, value: nums[0] * 60 + nums[1] };
-        }
-
-        if (nums[1] > 59 || nums[2] > 59) {
-            return { ok: false, value: null };
-        }
-
-        return { ok: true, value: nums[0] * 3600 + nums[1] * 60 + nums[2] };
     }
 };
 
