@@ -92,6 +92,13 @@ $asset = static function (string $path) use ($base): string {
                     <span class="d-none d-lg-inline">Knihovna</span>
                 </a>
             </li>
+            <li class="nav-item">
+                <button type="button" id="btnEditSports" class="btn btn-sm btn-light nav-icon-btn"
+                        title="Editovat sporty">
+                    <i class="bi bi-tags"></i>
+                    <span class="d-none d-lg-inline">Editovat sporty</span>
+                </button>
+            </li>
         </ul>
     </div>
 </nav>
@@ -284,6 +291,7 @@ $asset = static function (string $path) use ($base): string {
 <script src="<?= $asset('/assets/js/views/calendar.js') ?>"></script>
 <script src="<?= $asset('/assets/js/views/library.js') ?>"></script>
 <script src="<?= $asset('/assets/js/modals/unit.js') ?>"></script>
+<script src="<?= $asset('/assets/js/modals/sport.js') ?>"></script>
 <script src="<?= $asset('/assets/js/modals/training.js') ?>"></script>
 <script src="<?= $asset('/assets/js/modals/plan.js') ?>"></script>
 <script src="<?= $asset('/assets/js/modals/day.js') ?>"></script>

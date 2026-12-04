@@ -787,6 +787,30 @@ const Library = {
         }
     },
 
+    /**
+     * Volá SportModal po změně číselníku sportů – zahodí cache sportů,
+     * načte je znovu (kvůli názvům/ikonám u jednotek) a překreslí filtr
+     * i seznamy, které sport zobrazují. Volá se jen když je knihovna
+     * inicializovaná (jinak si sporty načte sama při prvním vstupu).
+     */
+    async reloadAfterSportChange() {
+        this.sports = [];
+
+        if (!this.initialized) {
+            return;
+        }
+
+        await this.loadSports();
+        this.fillSportSelect(this.els.sport, true);
+
+        await this.loadUnits();
+
+        if (this.state.selectedTrainingId !== null) {
+            await this.loadTrainingItems();
+        }
+    },
+
+
     /** Text pro hledání – bez diakritiky a malými písmeny. */
     normalize(text) {
         return String(text === null || text === undefined ? '' : text)

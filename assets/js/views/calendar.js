@@ -246,6 +246,17 @@ const Calendar = {
     },
 
     /**
+     * Zahodí cache číselníku sportů (volá SportModal po úpravě sportů) –
+     * příští render si ikony a tooltipy načte znovu ze serveru.
+     */
+    resetSports() {
+        this.sports = [];
+        this.sportsLoaded = false;
+        this.sportNames = {};
+        this.sportSort = {};
+    },
+
+    /**
      * Seskupí tréninky podle data dne.
      * @param {Array} list tréninky z GET /api/day_trainings.php?plan_id=N
      * @returns {Map<string, {date: string, planDayId: number|null, trainings: Array}>}

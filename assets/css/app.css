@@ -788,3 +788,21 @@ button.calendar-day:not(:disabled):hover {
     padding: .25rem .5rem;
 }
 
+/* ---------- modal sportů: formulář nového / upravovaného sportu ---------- */
+.sport-form {
+    padding: .75rem;
+    background-color: #f8f9fa;
+    border: 1px solid var(--app-border);
+    border-radius: .5rem;
+}
+
+.sport-form .form-label {
+    margin-bottom: .15rem;
+    font-size: .78rem;
+}
+
+/* poslední řádek seznamu sportů nemá přidávat mezeru navíc */
+#sportModal [data-role="list"] .unit-card:last-child {
+    margin-bottom: 0;
+}
+

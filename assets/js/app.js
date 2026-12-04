@@ -7,6 +7,9 @@
  * aktuální plán; tlačítka v navbaru volají setDefaultPlan() / deletePlan() /
  * otevření CopyPlanModal (kopie plánu, fáze 17).
  *
+ * Sporty: tlačítko „Editovat sporty“ v navbaru otevírá SportModal – správu
+ * číselníku sportů (nový / upravit / smazat, assets/js/modals/sport.js).
+ *
  * Kalendář: App.refreshCalendar() překreslí views/calendar.js pro currentPlanId
  * a k tomu agendu dne (fáze 16). Volá se po výběru plánu, po smazání, při
  * každém vstupu na #/kalendar a po každé změně z modalu dne (níže).
@@ -78,7 +81,8 @@ const App = {
             planMenu: document.getElementById('plansDropdownMenu'),
             setDefaultBtn: document.getElementById('btnSetDefaultPlan'),
             copyPlanBtn: document.getElementById('btnCopyPlan'),
-            deletePlanBtn: document.getElementById('btnDeletePlan')
+            deletePlanBtn: document.getElementById('btnDeletePlan'),
+            sportsBtn: document.getElementById('btnEditSports')
         };
 
         if (this.els.newPlanBtn) {
@@ -108,6 +112,14 @@ const App = {
 
         if (this.els.deletePlanBtn) {
             this.els.deletePlanBtn.addEventListener('click', () => this.deletePlan());
+        }
+
+        if (this.els.sportsBtn) {
+            this.els.sportsBtn.addEventListener('click', () => {
+                if (typeof SportModal !== 'undefined') {
+                    SportModal.open();
+                }
+            });
         }
 
         this.navbarReady = true;
