@@ -8,10 +8,16 @@
  * vně buňky, aby nepřebil barvu splnění (fáze 17).
  *
  * Tréninky (fáze 11): GET /api/day_trainings.php?plan_id=N vrací pro každý
- * trénink datum, plan_day_id, is_completed a DISTINCT ikony sportů. Podle nich
- * buňka dne dostane stav (`data-state`, barva pozadí + rámečku), ikony sportů
- * (max. 3 + „+N“) a klik zavolá Calendar.openDay(), který otevře modal dne
+ * trénink datum, plan_day_id, is_completed, DISTINCT ikony sportů a položky
+ * snapshotu. Podle nich buňka dne dostane stav (`data-state`, barva pozadí +
+ * rámečku) a klik zavolá Calendar.openDay(), který otevře modal dne
  * (fáze 13, assets/js/modals/day.js).
+ *
+ * Buňka dne (fáze 21) vypadá jako mini agenda: za každý trénink jeho NÁZEV
+ * a pod ním ikony jednotek (jedna ikona = jeden sport, tooltip nese název
+ * jednotky a její vzdálenost/čas, např. „1km bazen, 1 km“). Do buňky se vejdou
+ * MAX_TRAININGS tréninky (počítá se s max. 3 na den), zbytek schová „+N“;
+ * stejně tak MAX_ICONS ikon na trénink.
  *
  * Stavy buňky: `none` (žádný trénink), `done` (vše splněno), `pending`
  * (něco nesplněno, den ještě není pryč) a `missed` (něco nesplněno v minulosti).
@@ -48,8 +54,11 @@ const Calendar = {
     /** Názvy dnů pro hlavičku agendy, index = weekdayIndex() (0 = pondělí). */
     DAY_NAMES: ['Pondělí', 'Úterý', 'Středa', 'Čtvrtek', 'Pátek', 'Sobota', 'Neděle'],
 
-    /** Kolik ikon sportů se vejde do buňky (zbytek se schová do „+N“). */
-    MAX_ICONS: 3,
+    /** Kolik tréninků se vejde do buňky dne (zbytek se schová do „+N“). */
+    MAX_TRAININGS: 3,
+
+    /** Kolik ikon jednotek se vejde k jednomu tréninku (zbytek do „+N“). */
+    MAX_ICONS: 4,
 
     /**
      * Stavy buňky -> CSS třídy. Vlastní `is-*` třídy nesou sémantiku (a testují se),
@@ -72,7 +81,12 @@ const Calendar = {
     /** Id dnů plánu podle data: "YYYY-MM-DD" -> plan_day_id (i pro dny bez tréninku). */
     dayIdsByDate: new Map(),
 
-    /** Číselník sportů (ikona -> název) pro tooltipy; načítá se jednou. */
+    /**
+     * Číselník sportů (ikona -> název / sort), načítá se jednou za život stránky.
+     * Buňka dne staví tooltipy z názvů jednotek (fáze 21), takže k ikonám už
+     * číselník nepotřebuje – zůstává kvůli resetSports() (SportModal) a jako
+     * záložní zdroj názvů sportů pro UI.
+     */
     sports: [],
     sportsLoaded: false,
     sportNames: {},
@@ -555,7 +569,7 @@ const Calendar = {
         content.setAttribute('data-role', 'day-body');
 
         if (inRange && bucket) {
-            this.buildDayIcons(this.sportIcons(bucket), content);
+            this.buildDayTrainings(bucket.trainings, content);
         }
 
         cell.append(number, content);
@@ -604,66 +618,86 @@ const Calendar = {
     },
 
     /**
-     * DISTINCT ikony sportů všech tréninků dne, seřazené podle číselníku (sort).
-     * @param {{trainings: Array}} bucket
-     * @returns {string[]}
-     */
-    sportIcons(bucket) {
-        const icons = [];
-        const seen = new Set();
-
-        ((bucket && bucket.trainings) || []).forEach((training) => {
-            const list = Array.isArray(training.sport_icons) ? training.sport_icons : [];
-
-            list.forEach((icon) => {
-                const key = String(icon || '');
-
-                if (!key || seen.has(key)) {
-                    return;
-                }
-
-                seen.add(key);
-                icons.push(key);
-            });
-        });
-
-        const rank = (icon) => {
-            const sort = this.sportSort ? this.sportSort[icon] : undefined;
-
-            return typeof sort === 'number' ? sort : 999;
-        };
-
-        return icons.sort((a, b) => rank(a) - rank(b) || a.localeCompare(b));
-    },
-
-    /**
-     * Vykreslí do buňky ikony sportů: max. MAX_ICONS badge + „+N“ pro zbytek.
-     * Každý badge má tooltip s názvem sportu z číselníku.
+     * Vykreslí tréninky dne do buňky (fáze 21): za každý trénink název
+     * a pod ním ikony jeho jednotek. Vejdou se MAX_TRAININGS tréninky,
+     * zbytek schová „+N“ (počítá se s max. 3 tréninky na den).
      *
-     * @param {string[]} icons např. ["bi-person-walking", "bi-water"]
+     * @param {Array} trainings tréninky dne z GET /api/day_trainings.php?plan_id=N
      * @param {HTMLElement} content element [data-role="day-body"]
      */
-    buildDayIcons(icons, content) {
-        if (!icons.length || !content) {
+    buildDayTrainings(trainings, content) {
+        const list = Array.isArray(trainings) ? trainings : [];
+
+        if (!list.length || !content) {
             return;
         }
 
+        list.slice(0, this.MAX_TRAININGS).forEach((training) => {
+            content.appendChild(this.buildDayTraining(training));
+        });
+
+        if (list.length > this.MAX_TRAININGS) {
+            const rest = list.length - this.MAX_TRAININGS;
+
+            const more = document.createElement('span');
+            more.className = 'calendar-day-more';
+            more.textContent = '+' + rest;
+            more.setAttribute('title', this.moreTrainingsTitle(rest));
+
+            content.appendChild(more);
+        }
+    },
+
+    /**
+     * Jeden trénink v buňce dne: malý nadpis s názvem a pod ním ikony jednotek.
+     * Splněný trénink má `is-completed` (zešedlý název) – v buňce se tak pozná
+     * i den, kde je splněno jen něco.
+     *
+     * @param {object} training
+     * @returns {HTMLElement}
+     */
+    buildDayTraining(training) {
+        const data = training || {};
+
         const wrap = document.createElement('span');
-        wrap.className = 'calendar-day-icons';
+        wrap.className = 'calendar-day-training' + (this.isCompleted(data) ? ' is-completed' : '');
+        wrap.setAttribute('data-training-id', String(data.id === undefined ? '' : data.id));
 
-        icons.slice(0, this.MAX_ICONS).forEach((icon) => {
-            const name = this.sportNames[icon] || 'Sport';
+        const name = document.createElement('span');
+        name.className = 'calendar-day-training-name';
+        name.textContent = data.name || 'Trénink';
+        // CSS název zkracuje na jeden řádek (ellipsis) – title drží celý text
+        name.title = name.textContent;
 
+        wrap.append(name, this.buildUnitIcons(data));
+
+        return wrap;
+    },
+
+    /**
+     * Ikony jednotek jednoho tréninku (max. MAX_ICONS + „+N“), každá s tooltipem
+     * „název jednotky, vzdálenost, čas“.
+     *
+     * @param {object} training
+     * @returns {HTMLElement}
+     */
+    buildUnitIcons(training) {
+        const icons = this.unitIcons(training);
+
+        const wrap = document.createElement('span');
+        wrap.className = 'calendar-day-unit-icons';
+
+        icons.slice(0, this.MAX_ICONS).forEach((entry) => {
             const badge = document.createElement('span');
             badge.className = 'calendar-day-icon';
-            badge.setAttribute('data-icon', icon);
+            badge.setAttribute('data-icon', entry.icon);
             badge.setAttribute('data-bs-toggle', 'tooltip');
             badge.setAttribute('role', 'img');
-            badge.setAttribute('aria-label', name);
-            badge.setAttribute('title', name);
+            badge.setAttribute('aria-label', entry.label);
+            badge.setAttribute('title', entry.label);
 
             const glyph = document.createElement('i');
-            glyph.className = 'bi ' + icon;
+            glyph.className = 'bi ' + entry.icon;
 
             badge.appendChild(glyph);
             wrap.appendChild(badge);
@@ -675,24 +709,85 @@ const Calendar = {
             const more = document.createElement('span');
             more.className = 'calendar-day-more';
             more.textContent = '+' + rest;
-            more.setAttribute('title', this.moreTitle(rest));
+            more.setAttribute('title', this.moreUnitsTitle(rest));
 
             wrap.appendChild(more);
         }
 
-        content.appendChild(wrap);
+        return wrap;
     },
 
-    /** „+1“ -> „1 další sport“, „+3“ -> „3 další sporty“, „+5“ -> „5 dalších sportů“. */
-    moreTitle(count) {
-        if (count === 1) {
-            return '1 další sport';
+    /**
+     * Ikony jednotek tréninku – jedna ikona na sport, v pořadí položek (sort_order).
+     *
+     * Když má trénink dvě jednotky stejného sportu (např. dva během odlišné
+     * délky), ikona se nekreslí dvakrát: tooltip spojí popisky obou jednotek
+     * („5 km, 30:00 / 10 km, 1:00:00“).
+     *
+     * @param {object} training
+     * @returns {Array<{icon: string, label: string}>}
+     */
+    unitIcons(training) {
+        const items = Array.isArray(training && training.items) ? training.items : [];
+        const byIcon = new Map();
+
+        items.forEach((item) => {
+            const icon = String((item && item.sport_icon) || '');
+
+            if (!icon) {
+                return;
+            }
+
+            const label = this.unitLabel(item);
+            const known = byIcon.get(icon);
+
+            byIcon.set(icon, known ? known + ' / ' + label : label);
+        });
+
+        return Array.from(byIcon, ([icon, label]) => ({ icon: icon, label: label }));
+    },
+
+    /**
+     * Popisek jednotky do tooltipu: název + vzdálenost + čas
+     * (např. „1km bazen, 1 km“). Prázdné hodnoty se přeskočí.
+     *
+     * @param {object} item položka snapshotu (name, sport_name, distance_m, time_s)
+     * @returns {string}
+     */
+    unitLabel(item) {
+        const data = item || {};
+        const parts = [String(data.name || data.sport_name || '').trim()];
+
+        if (data.distance_m) {
+            parts.push(Ui.fmtDistance(data.distance_m));
         }
 
-        return count < 5 ? count + ' další sporty' : count + ' dalších sportů';
+        if (data.time_s) {
+            parts.push(Ui.fmtTime(data.time_s));
+        }
+
+        return parts.filter((part) => !!part).join(', ');
     },
 
-    /** Zapne bootstrap tooltipy na ikonách sportů (volá se po každém renderu). */
+    /** „+1“ -> „1 další trénink“, „+3“ -> „3 další tréninky“, „+5“ -> „5 dalších tréninků“. */
+    moreTrainingsTitle(count) {
+        if (count === 1) {
+            return '1 další trénink';
+        }
+
+        return count < 5 ? count + ' další tréninky' : count + ' dalších tréninků';
+    },
+
+    /** „+1“ -> „1 další jednotka“, „+3“ -> „3 další jednotky“, „+5“ -> „5 dalších jednotek“. */
+    moreUnitsTitle(count) {
+        if (count === 1) {
+            return '1 další jednotka';
+        }
+
+        return count < 5 ? count + ' další jednotky' : count + ' dalších jednotek';
+    },
+
+    /** Zapne bootstrap tooltipy na ikonách jednotek (volá se po každém renderu). */
     initTooltips() {
         this.disposeTooltips();
 

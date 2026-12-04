@@ -4,7 +4,9 @@
  *
  * GET    ?plan_id=N            ... všechny tréninky plánu pro kalendář
  *                                  (id, plan_day_id, name, is_completed, series_id,
- *                                   date, sport_icons = DISTINCT ikony položek)
+ *                                   date, sport_icons = DISTINCT ikony položek,
+ *                                   items = položky snapshotu s ikonou sportu, fáze 21 –
+ *                                   buňka kalendáře kreslí název tréninku + ikony jednotek)
  * GET    ?plan_day_id=N        ... všechny tréninky jednoho dne + items + files
  * GET    ?action=today         ... dnešní tréninky ze VŠECH plánů uživatele
  *                                  (agenda v pravém sloupci, fáze 16), seskupené
@@ -143,6 +145,11 @@ switch ($method) {
 /**
  * Tréninky celého plánu v pořadí podle data dne a sort_order.
  *
+ * Fáze 21: ke každému tréninku se přidávají i `items` (snapshot položek
+ * s ikonou sportu, názvem a hodnotami), protože buňka kalendáře už nekreslí
+ * jen DISTINCT ikony sportů, ale název tréninku + ikony jeho jednotek
+ * s tooltipem. `sport_icons` zůstává kvůli zpětné kompatibilitě.
+ *
  * @return array<int, array<string, mixed>>
  */
 function list_plan_trainings(int $planId, int $userId): array
@@ -169,13 +176,30 @@ function list_plan_trainings(int $planId, int $userId): array
 
     $stmt->execute(['pid' => $planId, 'uid' => $userId]);
 
-    return array_map('map_calendar_training', $stmt->fetchAll());
+    $rows = $stmt->fetchAll();
+
+    if ($rows === []) {
+        return [];
+    }
+
+    // položky všech tréninků jedním dotazem (stejná funkce jako u detailu dne)
+    $items = fetch_items_for_trainings(array_map('intval', array_column($rows, 'id')));
+
+    return array_map(
+        static function (array $row) use ($items): array {
+            return map_calendar_training($row, $items[(int) $row['id']] ?? []);
+        },
+        $rows
+    );
 }
 
 /**
- * Převede řádek na položku kalendáře (ikony sportů jako pole).
+ * Převede řádek na položku kalendáře (ikony sportů jako pole + položky snapshotu).
+ *
+ * @param array<string, mixed> $row
+ * @param array<int, array<string, mixed>> $items položky tréninku (ikona, název, hodnoty)
  */
-function map_calendar_training(array $row): array
+function map_calendar_training(array $row, array $items = []): array
 {
     return [
         'id'           => (int) $row['id'],
@@ -187,6 +211,7 @@ function map_calendar_training(array $row): array
         'sport_icons'  => $row['sport_icons'] === null
             ? []
             : explode(',', (string) $row['sport_icons']),
+        'items'        => $items,
     ];
 }
 
