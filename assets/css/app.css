@@ -806,3 +806,23 @@ button.calendar-day:not(:disabled):hover {
     margin-bottom: 0;
 }
 
+/* ---------- modaly: dlouhý obsah scrolluje v těle, patička zůstává vidět ----------
+   Bootstrap scrolluje .modal-body jen tehdy, když je přímým dítětem
+   .modal-content. Naše modaly mají mezi nimi <form>, takže formulář
+   z flex sloupce vypadne a při více položkách (editace tréninku v kalendáři)
+   přeteče celý dialog i s tlačítky Zrušit/Uložit. Tohle form vrátí do hry. */
+.modal-dialog-scrollable .modal-content > form {
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+}
+
+.modal-dialog-scrollable .modal-content > form > .modal-body {
+    min-height: 0;
+}
+
+/* pojistka pro malé displeje: tělo editace tréninku nikdy nepřeteče okraj */
+#editDayTrainingModal .modal-body {
+    max-height: calc(100vh - 12rem);
+}
+
