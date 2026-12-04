@@ -203,8 +203,11 @@ if ($userName === '') {
 <main id="app" class="container-fluid pt-5 mt-4">
     <div id="view-calendar"></div>
     <div id="view-library" style="display:none">
+        <!-- Rozložení (fáze 19): do xl jsou tři sloupce pod sebou (na mobilu
+             šablony -> složení -> jednotky, tedy přesně v pořadí v DOM),
+             od xl výš 3 / 5 / 4 vedle sebe jako dřív. -->
         <div class="row g-3">
-            <div class="col-3">
+            <div class="col-12 col-xl-3">
                 <div class="card h-100">
                     <div class="card-header py-2 d-flex align-items-center justify-content-between gap-2">
                         <span class="small fw-semibold">Šablony</span>
@@ -218,7 +221,7 @@ if ($userName === '') {
                 </div>
             </div>
 
-            <div class="col-5">
+            <div class="col-12 col-xl-5">
                 <div class="card h-100">
                     <div class="card-header py-2 d-flex align-items-center justify-content-between gap-2">
                         <span class="small fw-semibold text-truncate" id="compositionTitle">Složení</span>
@@ -234,7 +237,7 @@ if ($userName === '') {
                 </div>
             </div>
 
-            <div class="col-4">
+            <div class="col-12 col-xl-4">
                 <div class="card h-100">
                     <div class="card-header py-2 d-flex align-items-center justify-content-between gap-2">
                         <span class="small fw-semibold">Dostupné jednotky</span>

@@ -99,12 +99,16 @@ const Calendar = {
             return;
         }
 
+        // Rozložení (fáze 19): na < xl je vše pod sebou a agenda jde NAHORU
+        // (order-1) – na mobilu je „Dnes“ to první, co uživatel řeší, a 7 sloupců
+        // kalendáře potřebuje plnou šířku. Od xl výš zůstává 9/3 vedle sebe
+        // (order-xl-* vrátí DOM pořadí: kalendář vlevo, agenda vpravo).
         root.innerHTML = [
             '<div class="row g-3">',
-            '  <div class="col-9">',
+            '  <div class="col-12 col-xl-9 order-2 order-xl-1">',
             '    <div id="calendarMonths" class="calendar-months"></div>',
             '  </div>',
-            '  <div class="col-3">',
+            '  <div class="col-12 col-xl-3 order-1 order-xl-2">',
             '    <div class="card calendar-agenda">',
             '      <div class="card-header py-2 d-flex align-items-center justify-content-between gap-2">',
             '        <span class="small fw-semibold text-truncate agenda-title" id="agendaTitle">Dnes</span>',
@@ -912,6 +916,8 @@ const Calendar = {
         const name = document.createElement('span');
         name.className = 'agenda-card-name';
         name.textContent = data.name || 'Trénink';
+        // CSS název zkracuje na jeden řádek (ellipsis) – title drží celý text
+        name.title = name.textContent;
 
         head.append(name, this.buildAgendaToggle(data, done));
         card.append(head, this.buildAgendaItems(data));
