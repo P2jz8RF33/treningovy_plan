@@ -40,11 +40,8 @@ ini_set('log_errors', '1');
 // relaci stejně, jinak by prohlížeč mohl držet relace dvě.
 app_session_start();
 
-// Zatím single-user: když v session není uživatel, dosadíme 1.
-// Celý kód ale pracuje s user_id, takže přihlášení půjde doplnit později.
-if (!isset($_SESSION['user_id'])) {
-    $_SESSION['user_id'] = 1;
-}
+// Pozor: dřív se tady dosazovalo $_SESSION['user_id'] = 1 (single-user režim).
+// Od fáze C to nejde – kdo není přihlášený, dostane 401 (viz OCHRANA níže).
 
 // ------------------------------------------------------------------
 // PDO – lazy singleton
@@ -81,6 +78,8 @@ function json_ok($data = []): void
 {
     http_response_code(200);
     header('Content-Type: application/json; charset=utf-8');
+    // Data patří přihlášenému uživateli – ať je necachuje prohlížeč ani proxy.
+    header('Cache-Control: no-store');
     echo json_encode(
         ['ok' => true, 'data' => $data],
         JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES
@@ -90,13 +89,16 @@ function json_ok($data = []): void
 
 /**
  * Chybová odpověď: {"ok":false,"error":"..."} + exit
+ *
+ * @param array $extra další klíče do JSONu (např. ['redirect' => 'login.php'])
  */
-function json_err(string $msg, int $code = 400): void
+function json_err(string $msg, int $code = 400, array $extra = []): void
 {
     http_response_code($code);
     header('Content-Type: application/json; charset=utf-8');
+    header('Cache-Control: no-store');
     echo json_encode(
-        ['ok' => false, 'error' => $msg],
+        array_merge(['ok' => false, 'error' => $msg], $extra),
         JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES
     );
     exit;
@@ -230,21 +232,45 @@ function json_body(): array
 }
 
 /**
- * ID přihlášeného uživatele (zatím vždy 1).
+ * ID přihlášeného uživatele.
+ *
+ * Vrací 0, když v session nikdo není – do endpointu se to ale nedostane,
+ * protože nepřihlášené requesty zastaví guard na konci tohohle souboru (401).
  */
 function current_user_id(): int
 {
-    return (int) ($_SESSION['user_id'] ?? 1);
+    return (int) ($_SESSION['user_id'] ?? 0);
+}
+
+// ------------------------------------------------------------------
+// OCHRANA: nepřihlášený nesmí na žádný endpoint
+// ------------------------------------------------------------------
+// Veřejné zůstává jen to, co se volá před přihlášením:
+//   - auth.php?action=login     (přihlášení)
+//   - auth.php?action=check     (stav relace)
+//   - bootstrap.php?action=csrf (inicializace frontendu – token na login)
+// Všechno ostatní vyžaduje $_SESSION['user_id'], jinak 401 + kam přesměrovat.
+$requestedScript = basename((string) ($_SERVER['SCRIPT_NAME'] ?? ''));
+$requestedAction = (string) ($_GET['action'] ?? '');
+
+$publicActions = [
+    'auth.php'      => ['login', 'check'],
+    'bootstrap.php' => ['csrf'],
+];
+
+$isPublicRequest = isset($publicActions[$requestedScript])
+    && in_array($requestedAction, $publicActions[$requestedScript], true);
+
+if (!$isPublicRequest && empty($_SESSION['user_id'])) {
+    json_err('Nejste přihlášen.', 401, ['redirect' => 'login.php']);
 }
 
 // ------------------------------------------------------------------
 // Přímý přístup na /api/bootstrap.php?action=csrf
 // (když je soubor pouze includován, tato část se nespustí)
 // ------------------------------------------------------------------
-if (basename((string) ($_SERVER['SCRIPT_FILENAME'] ?? '')) === 'bootstrap.php') {
-    $action = $_GET['action'] ?? '';
-
-    if ($action === 'csrf') {
+if ($requestedScript === 'bootstrap.php') {
+    if ($requestedAction === 'csrf') {
         json_ok(['csrf' => csrf_token()]);
     }
 

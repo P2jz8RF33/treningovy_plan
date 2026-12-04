@@ -1,0 +1,7 @@
+# Lokální jednorázový pomocník pro vytvoření admina – spouští se jen ručně
+# z PHP CLI, v repu nemá co dělat.
+setup_admin.php
+
+# Nahrané GPX soubory (jsou vázané na uživatele v DB, nepatří do gitu).
+# Adresář i .htaccess v něm zůstávají, aby se upload po nasazení neztratil.
+uploads/gpx/*.gpx

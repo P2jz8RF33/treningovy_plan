@@ -2,8 +2,8 @@
 /**
  * Přihlašovací stránka – stojí mimo SPA (index.php).
  *
- * Záměrně nenačítá api/bootstrap.php: ten v single-user režimu dosazuje
- * $_SESSION['user_id'] = 1, takže by login stránka vždycky přesměrovala.
+ * Záměrně nenačítá api/bootstrap.php (ten od fáze C nepřihlášené requesty
+ * rovnou odmítne 401) – potřebuje jen session a CSRF token.
  *
  * Úspěšné přihlášení obstarává api/auth.php?action=login (JS níže).
  */
@@ -14,10 +14,8 @@ require_once __DIR__ . '/lib/app.php';
 
 app_session_start();
 
-// Přihlášený nemá na login co dělat.
-// FÁZE B: „opravdu přihlášen“ = v session je i jméno (nastavuje ho jen
-// úspěšný login v api/auth.php), protože user_id zatím dosazuje bootstrap.php.
-if (!empty($_SESSION['user_id']) && !empty($_SESSION['username'])) {
+// Přihlášený nemá na login co dělat (user_id nastavuje jen úspěšný login).
+if (!empty($_SESSION['user_id'])) {
     header('Location: index.php');
     exit;
 }

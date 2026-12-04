@@ -9,9 +9,9 @@
  *                         pro budoucí použití (frontend / jiné stránky)
  * POST ?action=logout ... zruší session (CSRF jako u ostatních POSTů)
  *
- * POZOR: tenhle endpoint musí zůstat dostupný i bez přihlášení – ve fázi C,
- * až bootstrap.php začne vracet 401, patří sem výjimka (stejně jako
- * bootstrap.php?action=csrf).
+ * POZOR: tenhle endpoint musí zůstat dostupný i bez přihlášení, proto jsou
+ * login a check vyjmenované ve whitelistu v bootstrap.php (spolu s
+ * bootstrap.php?action=csrf). Logout už přihlášení vyžaduje.
  */
 
 declare(strict_types=1);
@@ -36,15 +36,10 @@ switch ($action) {
         require_post();
         check_csrf();
 
-        // Kdo je opravdu přihlášený, poznáme podle $_SESSION['username']
-        // (nastavuje se jen tady po úspěšném ověření). FÁZE B: bootstrap.php
-        // zatím dosazuje $_SESSION['user_id'] = 1, takže auto-dosazenou
-        // identitu před ověřením zahodíme – jinak by i neúspěšný pokus
-        // vypadal jako přihlášený a login.php by přesměroval na index.php.
-        if (!empty($_SESSION['username'])) {
+        // Už přihlášený (např. druhé odeslání formuláře) → jen přesměrovat.
+        if (!empty($_SESSION['user_id'])) {
             json_ok(['redirect' => 'index.php']);
         }
-        unset($_SESSION['user_id'], $_SESSION['username']);
 
         $username = trim((string) ($_POST['username'] ?? ''));
         $password = (string) ($_POST['password'] ?? '');
@@ -116,13 +111,12 @@ switch ($action) {
     case 'check':
         require_method('GET');
 
-        // FÁZE B: bootstrap.php zatím dosazuje user_id = 1, proto se „přihlášen“
-        // určuje podle jména v session – to nastavuje jen úspěšný login.
-        $loggedIn = !empty($_SESSION['username']);
+        // Přihlášený = v session je user_id (nastavuje ho jen úspěšný login).
+        $loggedIn = !empty($_SESSION['user_id']);
 
         json_ok([
             'logged'   => $loggedIn,
-            'username' => $loggedIn ? (string) $_SESSION['username'] : null,
+            'username' => $loggedIn ? (string) ($_SESSION['username'] ?? '') : null,
         ]);
 
     // -------------------------------------------------------------

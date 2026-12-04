@@ -7,6 +7,16 @@
 declare(strict_types=1);
 
 require_once __DIR__ . '/config/config.php';
+require_once __DIR__ . '/lib/app.php';
+
+// Ochrana SPA: bez přihlášení nemá smysl posílat HTML aplikace (a hash routy
+// jako #/kalendar by jinak byly dostupné komukoli z přímého odkazu).
+app_session_start();
+
+if (empty($_SESSION['user_id'])) {
+    header('Location: login.php', true, 302);
+    exit;
+}
 
 $base = rtrim(BASE_URL, '/'); // '' = relativní cesty
 
@@ -14,16 +24,9 @@ $base = rtrim(BASE_URL, '/'); // '' = relativní cesty
 // staré odkazy na JS/CSS (a starý frontend hlásí neplatný CSRF token).
 header('Cache-Control: no-cache, must-revalidate');
 
-/**
- * Cesta k assetu s cache-bustingem (?v=<čas změny souboru>) – po nahrání nové
- * verze na server si prohlížeč neveme starý soubor z cache.
- */
-$asset = static function (string $path) use ($base): string {
-    $file = __DIR__ . $path;
-    $version = is_file($file) ? (string) filemtime($file) : '1';
-
-    return htmlspecialchars($base . $path . '?v=' . $version, ENT_QUOTES, 'UTF-8');
-};
+// Cesta k assetu s cache-bustingem (?v=<čas změny souboru>) – stejná funkce
+// jako v login.php, aby se obě stránky chovaly jednotně.
+$asset = 'asset_url';
 ?>
 <!DOCTYPE html>
 <html lang="cs">

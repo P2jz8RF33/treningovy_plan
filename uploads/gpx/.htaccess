@@ -1,0 +1,9 @@
+# GPX soubory se vydávají jen přes api/upload_gpx.php (kontrola přihlášení
+# a vlastníka souboru). Přímé stažení z disku je zakázané.
+<IfModule mod_authz_core.c>
+    Require all denied
+</IfModule>
+<IfModule !mod_authz_core.c>
+    Order allow,deny
+    Deny from all
+</IfModule>

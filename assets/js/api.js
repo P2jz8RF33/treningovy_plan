@@ -5,6 +5,7 @@
 const Api = {
     csrf: null,
     base: window.APP_BASE || '',
+    redirecting: false,
 
     /**
      * Načte CSRF token ze serveru a uloží ho do Api.csrf.
@@ -95,6 +96,12 @@ const Api = {
             const err = new Error(message);
             err.status = res.status;
 
+            // Nepřihlášený / vypršelá relace: server vrací 401 + kam přesměrovat.
+            if (res.status === 401) {
+                this.redirectToLogin(json.redirect);
+                throw err;
+            }
+
             // Vypršelá relace / neplatný CSRF token: načíst token znovu a zkusit
             // to ještě jednou (jinak by po delší pauze selhalo každé ukládání).
             if (res.status === 403 && /csrf/i.test(message) && !retried) {
@@ -113,6 +120,21 @@ const Api = {
         }
 
         return json.data;
+    },
+
+    /**
+     * Přesměruje na login – volá se při 401 (nepřihlášený / vypršelá relace).
+     * Opakovaně už jen vrátí, aby víc paralelních requestů nezacyklilo přesměrování.
+     * @param {string} [target] cíl z API (výchozí "login.php")
+     */
+    redirectToLogin(target) {
+        if (this.redirecting) {
+            return;
+        }
+        this.redirecting = true;
+
+        const path = String(target || 'login.php').replace(/^\/+/, '');
+        window.location.href = this.base + '/' + path;
     },
 
     get(path, data) {
