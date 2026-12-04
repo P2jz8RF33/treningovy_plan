@@ -12,6 +12,7 @@
  *     (PUT /api/day_training_series.php?action=series, fáze 14)
  *   - 🔁 „Opakovat“ = rozkopírování na další dny (SeriesModal -> POST
  *     /api/day_training_series.php); členovi řady se tlačítko nenabízí
+ *     (fáze 20: 🔁 i badge „V řadě“ sedí vpravo nahoře u ✏️/🗑, ne v patičce)
  *   - 🗑 smazání (DELETE = soft delete); u člena řady volba „jen tento“ /
  *     „celou řadu“ (DELETE /api/day_training_series.php?series_id=UUID)
  *   - „Splněno“ = PUT ?action=completed
@@ -296,8 +297,10 @@ const DayModal = {
     },
 
     /**
-     * Karta jednoho denního tréninku: název + ✏️/🗑, checkbox „Splněno“,
-     * položky (ikona sportu, název, vzdálenost/čas) a placeholder na GPX.
+     * Karta jednoho denního tréninku: název + akce vpravo nahoře
+     * ([🔁 opakovat | ✏️ | 🗑], u člena řady [V řadě (pozice X/N) | ✏️ | 🗑]),
+     * checkbox „Splněno“, položky (ikona sportu, název, vzdálenost/čas)
+     * a v patičce GPX.
      */
     buildTrainingCard(training) {
         const card = document.createElement('div');
@@ -305,7 +308,7 @@ const DayModal = {
         card.dataset.id = String(training.id);
         card.classList.toggle('is-completed', this.isCompleted(training));
 
-        // --- hlavička: název + akce ---
+        // --- hlavička: název + akce vpravo nahoře ---
         const header = document.createElement('div');
         header.className = 'day-training-header';
 
@@ -314,7 +317,15 @@ const DayModal = {
         name.textContent = training.name;
 
         const actions = document.createElement('div');
-        actions.className = 'unit-actions';
+        actions.className = 'day-training-actions';
+
+        // člen řady by založil druhou řadu – místo „Opakovat“ má badge s pozicí
+        if (training.series_id) {
+            actions.appendChild(this.seriesBadge(training));
+        } else {
+            actions.appendChild(this.repeatButton());
+        }
+
         actions.append(
             this.actionButton('edit', 'bi-pencil', 'Upravit trénink', 'btn-light'),
             this.actionButton('delete', 'bi-trash', 'Smazat trénink', 'btn-light text-danger')
@@ -341,51 +352,52 @@ const DayModal = {
         done.append(checkbox, label);
         card.append(header, done);
 
-        // --- série (fáze 14): badge s pozicí v řadě ---
-        if (training.series_id) {
-            const series = document.createElement('div');
-            series.className = 'day-training-series';
-
-            const badge = document.createElement('span');
-            badge.className = 'badge day-training-series-badge';
-            badge.textContent = 'V řadě (pozice ' + (training.series_position || 1) + '/'
-                + (training.series_length || '?') + ')';
-
-            series.appendChild(badge);
-            card.appendChild(series);
-        }
-
         card.appendChild(this.buildItems(training));
 
-        // --- patička: GPX (stáhnout) + „Opakovat“ ---
+        // --- patička: GPX (stáhnout) ---
         const footer = document.createElement('div');
         footer.className = 'day-training-footer';
 
         // GPX (fáze 15): existuje-li soubor, tlačítko ho stáhne, jinak je neaktivní
         footer.appendChild(this.gpxButton(training));
-
-        // člen řady by založil druhou řadu – tlačítko se mu nenabízí
-        if (!training.series_id) {
-            footer.appendChild(this.repeatButton());
-        }
-
         card.appendChild(footer);
 
         return card;
     },
 
-    /** Tlačítko „Opakovat“ (otevře SeriesModal s volbou intervalu). */
+    /**
+     * Badge „V řadě (pozice X/N)“ do hlavičky karty (fáze 14).
+     * Člen řady nemá 🔁 (založil by druhou řadu), takže na jeho místě stojí
+     * tenhle štítek – celá trojice vpravo nahoře je pak
+     * [V řadě (pozice X/N) | ✏️ | 🗑].
+     */
+    seriesBadge(training) {
+        const series = document.createElement('div');
+        series.className = 'day-training-series';
+
+        const badge = document.createElement('span');
+        badge.className = 'badge day-training-series-badge';
+        badge.textContent = 'V řadě (pozice ' + (training.series_position || 1) + '/'
+            + (training.series_length || '?') + ')';
+
+        series.appendChild(badge);
+
+        return series;
+    },
+
+    /**
+     * Tlačítko „Opakovat“ v hlavičce karty (otevře SeriesModal s volbou
+     * intervalu). Vzhledově stejné jako ✏️/🗑 (jen ikona), popisek nese
+     * title + aria-label.
+     */
     repeatButton() {
         const btn = document.createElement('button');
         btn.type = 'button';
         btn.className = 'btn btn-sm btn-light day-training-repeat';
         btn.dataset.action = 'repeat';
         btn.title = 'Opakovat každých N dní do konce plánu';
-
-        const icon = document.createElement('i');
-        icon.className = 'bi bi-arrow-repeat';
-
-        btn.append(icon, document.createTextNode(' Opakovat'));
+        btn.setAttribute('aria-label', 'Opakovat');
+        btn.appendChild(this.icon('bi-arrow-repeat'));
 
         return btn;
     },

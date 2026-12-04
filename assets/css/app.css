@@ -270,6 +270,24 @@ button.calendar-day:not(:disabled):hover {
     gap: .5rem;
 }
 
+/* akce vpravo nahoře: [🔁 | ✏️ | 🗑], u člena řady [V řadě (X/N) | ✏️ | 🗑]
+   (fáze 20 – dřív bývalo 🔁 a badge v patičce/na vlastním řádku) */
+.day-training-actions {
+    flex: 0 1 auto;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: flex-end;
+    gap: .2rem;
+    min-width: 0;
+}
+
+.day-training-actions .btn {
+    --bs-btn-padding-y: .15rem;
+    --bs-btn-padding-x: .35rem;
+    --bs-btn-line-height: 1;
+}
+
 .day-training-name {
     flex: 1 1 auto;
     min-width: 0;
@@ -284,11 +302,13 @@ button.calendar-day:not(:disabled):hover {
     margin-bottom: .35rem;
 }
 
+/* badge „V řadě (pozice X/N)“ (fáze 14) – v hlavičce místo tlačítka 🔁 (fáze 20) */
 .day-training-series {
-    margin-bottom: .25rem;
+    display: flex;
+    align-items: center;
+    min-width: 0;
 }
 
-/* badge „V řadě (pozice X/N)“ (fáze 14) */
 .day-training-series-badge {
     font-size: .7rem;
     font-weight: 500;
@@ -345,8 +365,9 @@ button.calendar-day:not(:disabled):hover {
     color: #6c757d;
 }
 
-.day-training-gpx,
-.day-training-repeat {
+/* GPX v patičce je textové tlačítko -> menší písmo; 🔁/✏️/🗑 v hlavičce
+   drží velikost btn-sm, aby tři ikony vedle sebe vypadaly stejně (fáze 20) */
+.day-training-gpx {
     --bs-btn-padding-y: .15rem;
     --bs-btn-padding-x: .4rem;
     --bs-btn-line-height: 1;
