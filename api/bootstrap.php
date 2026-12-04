@@ -4,7 +4,8 @@
  *
  * Co dělá:
  *  - načte config
- *  - spustí session a nastaví $_SESSION['user_id'] (zatím single-user = 1)
+ *  - spustí session (app_session_start z lib/app.php) a nastaví
+ *    $_SESSION['user_id'] (zatím single-user = 1)
  *  - poskytne PDO připojení (db())
  *  - JSON helpery (json_ok / json_err)
  *  - CSRF ochranu (csrf_token / check_csrf)
@@ -23,6 +24,7 @@
 declare(strict_types=1);
 
 require_once __DIR__ . '/../config/config.php';
+require_once __DIR__ . '/../lib/app.php';
 
 // ------------------------------------------------------------------
 // Chyby nikdy nesmí rozbít JSON odpověď (žádné HTML warningy)
@@ -34,19 +36,9 @@ ini_set('log_errors', '1');
 // ------------------------------------------------------------------
 // Session
 // ------------------------------------------------------------------
-if (session_status() === PHP_SESSION_NONE) {
-    $isHttps = (!empty($_SERVER['HTTPS']) && strtolower((string) $_SERVER['HTTPS']) !== 'off')
-        || (($_SERVER['SERVER_PORT'] ?? '') === '443');
-
-    session_set_cookie_params([
-        'lifetime' => 0,
-        'path'     => '/',
-        'httponly' => true,
-        'secure'   => $isHttps,
-        'samesite' => 'Lax',
-    ]);
-    session_start();
-}
+// Parametry cookie drží lib/app.php – login.php i index.php musí startovat
+// relaci stejně, jinak by prohlížeč mohl držet relace dvě.
+app_session_start();
 
 // Zatím single-user: když v session není uživatel, dosadíme 1.
 // Celý kód ale pracuje s user_id, takže přihlášení půjde doplnit později.
