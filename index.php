@@ -1,7 +1,7 @@
 <?php
 /**
  * SPA entry – HTML shell.
- * Views (kalendář / knihovna) si renderuje JS, tady je jen kostra.
+ * Views (kalendář / knihovna / statistiky) si renderuje JS, tady je jen kostra.
  */
 
 declare(strict_types=1);
@@ -168,6 +168,11 @@ if ($userName === '') {
                                 <i class="bi bi-collection"></i>Knihovna
                             </a>
                         </li>
+                        <li>
+                            <a class="dropdown-item" href="#/stats" data-route="#/stats">
+                                <i class="bi bi-bar-chart-line"></i>Statistiky
+                            </a>
+                        </li>
                     </ul>
                 </li>
 
@@ -263,6 +268,9 @@ if ($userName === '') {
             </div>
         </div>
     </div>
+
+    <!-- statistiky (fáze 22) – KPI karty, grafy, rozpad; plní views/stats.js -->
+    <div id="view-stats" style="display:none"></div>
 </main>
 
 <!-- modal dne (fáze 13) – markup drží index.php, plní ho assets/js/modals/day.js -->
@@ -386,10 +394,13 @@ if ($userName === '') {
 <script src="<?= $asset('/vendor/jquery/jquery.min.js') ?>"></script>
 <script src="<?= $asset('/vendor/bootstrap/js/bootstrap.bundle.min.js') ?>"></script>
 <script src="<?= $asset('/vendor/dropzone/dropzone.min.js') ?>"></script>
+<script src="<?= $asset('/vendor/highcharts/highcharts.js') ?>"></script>
+<script src="<?= $asset('/vendor/highcharts/modules/accessibility.js') ?>"></script>
 <script src="<?= $asset('/assets/js/api.js') ?>"></script>
 <script src="<?= $asset('/assets/js/ui.js') ?>"></script>
 <script src="<?= $asset('/assets/js/views/calendar.js') ?>"></script>
 <script src="<?= $asset('/assets/js/views/library.js') ?>"></script>
+<script src="<?= $asset('/assets/js/views/stats.js') ?>"></script>
 <script src="<?= $asset('/assets/js/modals/unit.js') ?>"></script>
 <script src="<?= $asset('/assets/js/modals/sport.js') ?>"></script>
 <script src="<?= $asset('/assets/js/modals/training.js') ?>"></script>

@@ -1126,4 +1126,184 @@ button.calendar-day:not(:disabled):hover {
     }
 }
 
+/* ---------- statistiky (fáze 22) ---------- */
+
+/* breadcrumb filtru – vypadá jako odkaz, ale drží se nad kartami */
+.stats-breadcrumb {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: .25rem;
+    font-size: .9rem;
+}
+
+.stats-crumb {
+    padding: 0;
+    border: 0;
+    background: none;
+    color: #0d6efd;
+    text-decoration: none;
+    font-size: inherit;
+    line-height: 1.2;
+}
+
+.stats-crumb:hover {
+    text-decoration: underline;
+}
+
+.stats-crumb-current {
+    color: #212529;
+    font-weight: 600;
+}
+
+.stats-crumb-sep {
+    color: #adb5bd;
+    font-size: .8rem;
+}
+
+/* filtry vpravo v liště – na mobilu přes celou šířku */
+.stats-filter-select {
+    width: auto;
+    min-width: 9rem;
+    max-width: 14rem;
+}
+
+/* KPI karty: barevný proužek vlevo rozliší karty na první pohled */
+.stats-kpi {
+    border-left: 3px solid #dee2e6;
+}
+
+.stats-kpi-primary {
+    border-left-color: #0d6efd;
+}
+
+.stats-kpi-success {
+    border-left-color: #198754;
+}
+
+.stats-kpi-warning {
+    border-left-color: #fd7e14;
+}
+
+.stats-kpi-info {
+    border-left-color: #0dcaf0;
+}
+
+.stats-kpi-icon {
+    font-size: 1rem;
+    color: #6c757d;
+}
+
+.stats-kpi-title {
+    font-size: .8rem;
+    color: #6c757d;
+}
+
+.stats-kpi-main {
+    font-size: 1.5rem;
+    font-weight: 600;
+    line-height: 1.2;
+}
+
+.stats-kpi-sub {
+    font-size: .78rem;
+    color: #6c757d;
+}
+
+.stats-kpi-note {
+    margin-top: .25rem;
+    font-size: .72rem;
+    color: #dc3545;
+}
+
+.stats-kpi-progress {
+    height: .4rem;
+    margin: .35rem 0 .3rem;
+}
+
+/* grafy – Highcharts si výšku bere z chart.height, tohle je pojistka
+   pro případ, že knihovna nedoběhne (místo se jen nezbortí) */
+.stats-chart {
+    min-height: 300px;
+}
+
+.stats-chart-empty {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+}
+
+.stats-chart-subtitle {
+    font-size: .72rem;
+}
+
+/* tabulka rozpadu */
+.stats-table td,
+.stats-table th {
+    font-size: .875rem;
+}
+
+.stats-cell-main {
+    font-weight: 600;
+    white-space: nowrap;
+}
+
+.stats-cell-sub {
+    font-size: .72rem;
+    color: #6c757d;
+    white-space: nowrap;
+}
+
+.stats-row-icon {
+    margin-right: .35rem;
+    color: #6c757d;
+}
+
+.stats-row-drillable {
+    cursor: pointer;
+}
+
+.stats-row-drillable:hover,
+.stats-row-drillable:focus-visible {
+    background-color: rgba(13, 110, 253, .06);
+}
+
+.stats-total-row {
+    background-color: #f8f9fa;
+    font-weight: 600;
+}
+
+.stats-rate-good {
+    color: #198754;
+}
+
+.stats-rate-mid {
+    color: #fd7e14;
+}
+
+.stats-rate-bad {
+    color: #dc3545;
+}
+
+/* prázdný stav (žádný plán / žádná data) */
+.stats-empty {
+    border-style: dashed;
+}
+
+.stats-empty-icon {
+    font-size: 2rem;
+    color: #adb5bd;
+}
+
+@media (max-width: 575.98px) {
+    .stats-filter-select {
+        width: 100%;
+        max-width: none;
+    }
+
+    .stats-kpi-main {
+        font-size: 1.3rem;
+    }
+}
+
 

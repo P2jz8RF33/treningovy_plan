@@ -1,6 +1,6 @@
 /**
  * App – start aplikace, hash router a navbar s plány.
- * Routy: #/kalendar (default), #/treninky
+ * Routy: #/kalendar (default), #/treninky, #/stats
  *
  * Navbar (fáze 18) je rozdělený na tři zóny: vlevo značka, uprostřed výběr
  * aktuálního plánu, vpravo tři dropdowny (Akce plánu / Zobrazení / Uživatel)
@@ -27,7 +27,8 @@
 const App = {
     routes: {
         '#/kalendar': 'view-calendar',
-        '#/treninky': 'view-library'
+        '#/treninky': 'view-library',
+        '#/stats': 'view-stats'
     },
 
     defaultRoute: '#/kalendar',
@@ -39,7 +40,8 @@ const App = {
      */
     viewMeta: {
         '#/kalendar': { label: 'Tréninkové plány', icon: 'bi-calendar3' },
-        '#/treninky': { label: 'Knihovna', icon: 'bi-collection' }
+        '#/treninky': { label: 'Knihovna', icon: 'bi-collection' },
+        '#/stats': { label: 'Statistiky', icon: 'bi-bar-chart-line' }
     },
 
     /** Plány do navbaru – tak, jak je vrací API (od nejnovějšího). */
@@ -50,17 +52,47 @@ const App = {
     els: {},
     navbarReady: false,
 
+    /**
+     * Rozdělí hash na routu a parametry:
+     *   '#/stats?plan=1&sport=2' -> { route: '#/stats', params: { plan: '1', sport: '2' } }
+     * Parametry čte stránka statistik (Stats.filtersFromHash), router je jinak
+     * ignoruje – routa se porovnává bez query stringu.
+     */
+    parseHash(hash) {
+        const raw = String(hash === undefined ? location.hash : hash);
+        const q = raw.indexOf('?');
+        const route = q === -1 ? raw : raw.slice(0, q);
+        const params = {};
+
+        if (q !== -1) {
+            new URLSearchParams(raw.slice(q + 1)).forEach((value, key) => {
+                params[key] = value;
+            });
+        }
+
+        return { route: route, params: params };
+    },
+
     /** Vrátí platnou routu (neznámou nahradí defaultem). */
     current() {
-        return this.routes[location.hash] ? location.hash : this.defaultRoute;
+        const route = this.parseHash().route;
+
+        return this.routes[route] ? route : this.defaultRoute;
+    },
+
+    /** Parametry aktuální hash routy (např. { plan: '1' } pro #/stats). */
+    currentParams() {
+        return this.parseHash().params;
     },
 
     /** Přepne views podle aktuálního hashe. */
     route() {
         const hash = this.current();
+        const parsed = this.parseHash();
 
-        // neznámý / prázdný hash srovnáme v adresním řádku (bez dalšího hashchange)
-        if (location.hash !== hash) {
+        // neznámou routu srovnáme v adresním řádku (bez dalšího hashchange),
+        // platnou routu s parametry (#/stats?plan=1) necháváme být
+        if (!this.routes[parsed.route]) {
             history.replaceState(null, '', hash);
         }
 
@@ -81,6 +113,12 @@ const App = {
         // knihovna jednotek se načítá až při vstupu na #/treninky
         if (hash === '#/treninky' && typeof Library !== 'undefined') {
             Library.activate();
+        }
+
+        // statistiky: filtry jsou v parametrech hashe (#/stats?plan=1&sport=2),
+        // takže se načítají při každém vstupu i při změně filtru
+        if (hash === '#/stats' && typeof Stats !== 'undefined') {
+            Stats.activate();
         }
 
         return hash;
