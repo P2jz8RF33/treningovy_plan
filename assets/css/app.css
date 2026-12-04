@@ -93,9 +93,26 @@ body {
     background-color: #fbfbfc;
 }
 
-.calendar-day.is-today {
-    border-color: #0d6efd;
-    box-shadow: inset 0 0 0 1px #0d6efd;
+/* ---------- kalendář: dnešní den (fáze 17, varianta A) ---------- */
+/*
+ * Vnější prstenec s odstupem.
+ *
+ * Záměrně `outline`, a ne border/box-shadow:
+ *  - kreslí se VNĚ buňky (na pozadí stránky), takže nepřebíjí barvu splnění
+ *    (bg-success/warning/danger-subtle) ani stavový border z [data-state];
+ *  - neúčastní se souboje specificity s [data-state="done|pending|missed"]
+ *    ani s .is-selected, takže dnešek nezmizí ani na barevném, ani na
+ *    vybraném dni (dřív měl stejnou specificitu a prohrával);
+ *  - outline-offset drží odstup, takže prstenec nesplyne s barevným rámečkem
+ *    buňky – to je i tvarové vodítko pro uživatele s poruchou barvocitu
+ *    (v JS k tomu je title „Dnes – …“ a aria-current="date").
+ *
+ * Buňky mimo rozsah plánu (disabled) prstenec nedostanou – zvýraznění tak
+ * zmizí i po přepnutí na plán, který dnešek neobsahuje.
+ */
+.calendar-day.is-today:not(:disabled) {
+    outline: 2px solid var(--bs-primary, #0d6efd);
+    outline-offset: 2px;
 }
 
 /* ---------- kalendář: měsíce, buňky, agenda ---------- */
@@ -144,8 +161,13 @@ button.calendar-day:not(:disabled):hover {
     line-height: 1.1;
 }
 
+/*
+ * Číslo dneška: tmavší modrá (--bs-primary-text-emphasis) místo #0d6efd –
+ * tučné modré číslo drží kontrast i na žlutém a červeném podkladu buňky
+ * (#0a58ca má na bg-warning-subtle ~5,9:1 a na bg-danger-subtle ~4,8:1).
+ */
 .calendar-day.is-today .calendar-day-num {
-    color: #0d6efd;
+    color: #0a58ca;
     font-weight: 700;
 }
 

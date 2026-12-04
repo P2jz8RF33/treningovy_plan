@@ -3,7 +3,9 @@
  *
  * Calendar.render(planId) načte detail plánu (GET /api/plans.php?id=N) a vykreslí
  * mřížku měsíců od date_from do date_to. Dny mimo rozsah plánu jsou šedé
- * a neklikatelné, dnešní den má zvýrazněný rámeček.
+ * a neklikatelné. Dnešní den (jen uvnitř rozsahu plánu) nese třídu `is-today`
+ * a aria-current="date"; modrý prstenec kreslí CSS jako `outline` s odstupem
+ * vně buňky, aby nepřebil barvu splnění (fáze 17).
  *
  * Tréninky (fáze 11): GET /api/day_trainings.php?plan_id=N vrací pro každý
  * trénink datum, plan_day_id, is_completed a DISTINCT ikony sportů. Podle nich
@@ -450,6 +452,11 @@ const Calendar = {
      * Buňka v rozsahu nese stav podle tréninků daného dne (`data-state`) a ikony
      * sportů; klik na ni otevře modal dne (DayModal) s tréninky daného dne.
      *
+     * Dnešní den (fáze 17) dostane třídu `is-today`, title „Dnes – …“ a
+     * aria-current="date". Zvýrazňuje se jen uvnitř rozsahu plánu – buňka mimo
+     * rozsah zůstane disabled a bez prstence, takže po přepnutí na plán, který
+     * dnešek neobsahuje, zvýraznění zmizí.
+     *
      * @param {Date} date
      * @param {Date} from   první den plánu
      * @param {Date} to     poslední den plánu
@@ -467,12 +474,16 @@ const Calendar = {
             ? bucket.planDayId
             : (this.dayIdsByDate.get(value) || null);
 
+        // Dnešní den se pozná podle "YYYY-MM-DD" z lokálního data (žádné UTC),
+        // takže zvýraznění se posouvá samo a funguje i zítra.
+        const isToday = inRange && value === todayIso;
+
         const cell = document.createElement('button');
         cell.type = 'button';
         cell.className = 'calendar-day';
         cell.setAttribute('data-date', value);
         cell.setAttribute('data-state', state);
-        cell.title = Ui.fmtDate(value);
+        cell.title = isToday ? 'Dnes – ' + Ui.fmtDate(value) : Ui.fmtDate(value);
 
         if (inRange) {
             cell.classList.add('is-in-range');
@@ -484,8 +495,12 @@ const Calendar = {
 
         if (otherMonth) {
             cell.classList.add('is-other-month');
-        } else if (value === todayIso) {
+        }
+
+        if (isToday) {
             cell.classList.add('is-today');
+            // čtečka obrazovky: „dnešní den“ v měsíční mřížce
+            cell.setAttribute('aria-current', 'date');
         }
 
         // barva buňky podle stavu (zelená / žlutá / červená, jinak neutrální)
