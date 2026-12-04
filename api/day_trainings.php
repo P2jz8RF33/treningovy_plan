@@ -13,6 +13,7 @@
  *                                    trainings: [{id, plan_day_id, name,
  *                                                 is_completed, sort_order,
  *                                                 series_id, date, items}]}]
+ * GET    ?action=tomorrow      ... to samé pro ZÍTŘEK (druhá karta agendy, fáze 20)
  * POST                         ... vložení ze šablony (JSON: plan_day_id, training_id)
  *                                  – vytvoří KOPII šablony (snapshot), takže pozdější
  *                                    změna jednotky v knihovně denní trénink nezmění
@@ -53,8 +54,15 @@ switch ($method) {
     // -------------------------------------------------------------
     case 'GET':
         // agenda (fáze 16): dnešní tréninky napříč všemi plány uživatele
-        if (strtolower(trim((string) ($_GET['action'] ?? ''))) === 'today') {
+        // agenda (fáze 20): ?action=tomorrow = totéž pro zítřek (druhá karta)
+        $agendaAction = strtolower(trim((string) ($_GET['action'] ?? '')));
+
+        if ($agendaAction === 'today') {
             json_ok(list_today_trainings($userId));
+        }
+
+        if ($agendaAction === 'tomorrow') {
+            json_ok(list_tomorrow_trainings($userId));
         }
 
         if (isset($_GET['plan_day_id']) && $_GET['plan_day_id'] !== '') {
@@ -65,7 +73,7 @@ switch ($method) {
             json_ok(list_plan_trainings(require_id_param('plan_id', 'Plán'), $userId));
         }
 
-        json_err('Chybí plan_id, plan_day_id nebo action=today.', 400);
+        json_err('Chybí plan_id, plan_day_id, action=today nebo action=tomorrow.', 400);
 
     // -------------------------------------------------------------
     // POST – vložení tréninku ze šablony (snapshot)
@@ -183,20 +191,47 @@ function map_calendar_training(array $row): array
 }
 
 // =================================================================
-// GET ?action=today – agenda dne (fáze 16)
+// GET ?action=today / ?action=tomorrow – agenda dne (fáze 16, 20)
 // =================================================================
 
 /**
  * Dnešní tréninky napříč VŠEMI plány uživatele, seskupené podle plánu.
  *
- * Seskupuje se podle id plánu (dva plány klidně můžou mít stejný název),
- * pořadí skupin drží ORDER BY p.name a v rámci plánu ORDER BY dt.sort_order.
- * Položky (snapshot) se načtou jedním dotazem pro všechny tréninky dne.
- *
  * @return array<int, array<string, mixed>>
  */
 function list_today_trainings(int $userId): array
 {
+    return list_agenda_trainings($userId, 0);
+}
+
+/**
+ * Zítřejší tréninky napříč VŠEMI plány uživatele (druhá karta agendy, fáze 20).
+ *
+ * @return array<int, array<string, mixed>>
+ */
+function list_tomorrow_trainings(int $userId): array
+{
+    return list_agenda_trainings($userId, 1);
+}
+
+/**
+ * Tréninky jednoho dne (offset 0 = dnes, 1 = zítra) ze všech plánů uživatele.
+ *
+ * Seskupuje se podle id plánu (dva plány klidně můžou mít stejný název),
+ * pořadí skupin drží ORDER BY p.name a v rámci plánu ORDER BY dt.sort_order.
+ * Položky (snapshot) se načtou jedním dotazem pro všechny tréninky dne.
+ *
+ * Den se počítá na serveru (CURDATE()), takže agenda „Dnes/Zítra“ sedí i když
+ * se prohlížeč a databáze rozcházejí v časovém pásmu.
+ *
+ * @param int $dayOffset 0 = dnes, 1 = zítra (celé číslo se vkládá do SQL,
+ *                       proto ho před použitím castujeme a ořezáváme)
+ * @return array<int, array<string, mixed>>
+ */
+function list_agenda_trainings(int $userId, int $dayOffset): array
+{
+    $offset = max(0, $dayOffset);
+
     $stmt = db()->prepare(
         'SELECT dt.id, dt.plan_day_id, dt.name, dt.is_completed, dt.series_id,
                 dt.sort_order, pd.date, p.id AS plan_id, p.name AS plan_name
@@ -204,7 +239,7 @@ function list_today_trainings(int $userId): array
            JOIN plan_days pd ON pd.id = dt.plan_day_id
            JOIN plans p ON p.id = pd.plan_id
           WHERE dt.user_id = :uid
-            AND pd.date = CURDATE()
+            AND pd.date = DATE_ADD(CURDATE(), INTERVAL ' . $offset . ' DAY)
             AND dt.is_deleted = 0
             AND p.is_deleted = 0
           ORDER BY p.name, dt.sort_order, dt.id'

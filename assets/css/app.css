@@ -637,6 +637,24 @@ button.calendar-day:not(:disabled):hover {
     padding: .5rem 0;
 }
 
+/* ---------- agenda: dvě karty pod sebou – Dnes + Zítra (fáze 20) ---------- */
+
+/* sloupec agendy; sticky je tady (od xl), ne na jednotlivých kartách */
+.agenda-stack {
+    display: flex;
+    flex-direction: column;
+    gap: .75rem;
+}
+
+/* karta Zítra je vizuálně stejná jako Dnes – jen prázdný stav má jiný text */
+.agenda-rest-day {
+    padding: .35rem 0 0;
+}
+
+.agenda-rest-day p:first-child {
+    color: #495057;
+}
+
 /* ---------- knihovna: seznam jednotek ---------- */
 #unitsList {
     max-height: calc(100vh - 17rem);
@@ -972,11 +990,44 @@ button.calendar-day:not(:disabled):hover {
         max-height: 50vh;
     }
 
+    /* zítřejší agenda (fáze 20) je nižší než dnešní – dvě karty po 50vh by
+       odtlačily kalendář dva displeje hluboko */
+    .calendar-agenda.agenda-tomorrow .card-body {
+        max-height: 40vh;
+    }
+
     /* tři seznamy pod sebou: menší vnořený scroll, ať jde stránka normálně projet */
     #trainingsList,
     #trainingItemsList,
     #unitsList {
         max-height: 60vh;
+    }
+}
+
+/* ---------- od xl: agenda (Dnes + Zítra) lepí jako CELÝ sloupec ---------- */
+
+/*
+ * Fáze 20: dvě karty s vlastním `position: sticky; top: 4.75rem` by se při
+ * scrollu překryly a „Zítra“ by zmizelo pod „Dnes“. Lepí proto sloupec
+ * .agenda-stack a karty v něm jsou statické. Scrolluje se taky celý sloupec
+ * (jeden scrollbar), ne každé tělo karty zvlášť.
+ */
+@media (min-width: 1200px) {
+    .agenda-stack {
+        position: sticky;
+        top: 4.75rem;
+        max-height: calc(100vh - 6rem);
+        overflow-y: auto;
+    }
+
+    .agenda-stack .calendar-agenda {
+        position: static;
+        top: auto;
+    }
+
+    .agenda-stack .calendar-agenda .card-body {
+        max-height: none;
+        overflow: visible;
     }
 }
 

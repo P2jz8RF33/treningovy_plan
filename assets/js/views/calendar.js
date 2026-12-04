@@ -30,6 +30,11 @@
  * SPA, po každé změně (App.refreshCalendar volá renderAgenda) a tlačítkem 🔄
  * v hlavičce agendy.
  *
+ * Fáze 20: pod dnešní agendou je DRUHÁ, vizuálně i funkčně stejná karta pro
+ * ZÍTŘEK (GET ?action=tomorrow). Když zítra žádný trénink není, karta ukáže
+ * „Odpočinkový den 🌿“ – nikdy nezůstane prázdná. Obě karty se načítají
+ * paralelně a každá má vlastní 🔄 i vlastní prázdný/chybový stav.
+ *
  * Markup se staví celý v JS (index.php obsahuje jen prázdný #view-calendar),
  * stejně jako to dělají modaly.
  */
@@ -81,6 +86,10 @@ const Calendar = {
     agenda: [],
     agendaSeq: 0,
 
+    /** Agenda zítřka (fáze 20): stejná struktura jako `agenda`, jen ?action=tomorrow. */
+    agendaTomorrow: [],
+    agendaTomorrowSeq: 0,
+
     els: {},
     initialized: false,
 
@@ -103,22 +112,40 @@ const Calendar = {
         // (order-1) – na mobilu je „Dnes“ to první, co uživatel řeší, a 7 sloupců
         // kalendáře potřebuje plnou šířku. Od xl výš zůstává 9/3 vedle sebe
         // (order-xl-* vrátí DOM pořadí: kalendář vlevo, agenda vpravo).
+        //
+        // Fáze 20: v pravém sloupci jsou DVĚ stejné karty – „Dnes“ a „Zítra“ –
+        // zabalené do .agenda-stack. Sticky je na sloupci (ne na kartách), jinak
+        // by se dvě karty s vlastním `top: 4.75rem` při scrollu překryly.
         root.innerHTML = [
             '<div class="row g-3">',
             '  <div class="col-12 col-xl-9 order-2 order-xl-1">',
             '    <div id="calendarMonths" class="calendar-months"></div>',
             '  </div>',
             '  <div class="col-12 col-xl-3 order-1 order-xl-2">',
-            '    <div class="card calendar-agenda">',
-            '      <div class="card-header py-2 d-flex align-items-center justify-content-between gap-2">',
-            '        <span class="small fw-semibold text-truncate agenda-title" id="agendaTitle">Dnes</span>',
-            '        <button type="button" class="btn btn-sm btn-light agenda-refresh" id="btnAgendaRefresh"',
-            '                title="Obnovit agendu" aria-label="Obnovit agendu">',
-            '          <i class="bi bi-arrow-clockwise"></i>',
-            '        </button>',
+            '    <div class="agenda-stack" data-role="agenda-stack">',
+            '      <div class="card calendar-agenda">',
+            '        <div class="card-header py-2 d-flex align-items-center justify-content-between gap-2">',
+            '          <span class="small fw-semibold text-truncate agenda-title" id="agendaTitle">Dnes</span>',
+            '          <button type="button" class="btn btn-sm btn-light agenda-refresh" id="btnAgendaRefresh"',
+            '                  title="Obnovit agendu" aria-label="Obnovit agendu">',
+            '            <i class="bi bi-arrow-clockwise"></i>',
+            '          </button>',
+            '        </div>',
+            '        <div class="card-body" id="agendaBody">',
+            '          <p class="small text-muted mb-0" id="agendaPlaceholder">Načítám agendu…</p>',
+            '        </div>',
             '      </div>',
-            '      <div class="card-body" id="agendaBody">',
-            '        <p class="small text-muted mb-0" id="agendaPlaceholder">Načítám agendu…</p>',
+            '      <div class="card calendar-agenda agenda-tomorrow">',
+            '        <div class="card-header py-2 d-flex align-items-center justify-content-between gap-2">',
+            '          <span class="small fw-semibold text-truncate agenda-title" id="agendaTomorrowTitle">Zítra</span>',
+            '          <button type="button" class="btn btn-sm btn-light agenda-refresh" id="btnAgendaTomorrowRefresh"',
+            '                  title="Obnovit agendu zítřka" aria-label="Obnovit agendu zítřka">',
+            '            <i class="bi bi-arrow-clockwise"></i>',
+            '          </button>',
+            '        </div>',
+            '        <div class="card-body" id="agendaTomorrowBody">',
+            '          <p class="small text-muted mb-0" id="agendaTomorrowPlaceholder">Načítám agendu…</p>',
+            '        </div>',
             '      </div>',
             '    </div>',
             '  </div>',
@@ -127,15 +154,23 @@ const Calendar = {
 
         this.els = {
             months: document.getElementById('calendarMonths'),
+            agendaStack: document.querySelector('#view-calendar .agenda-stack'),
             agendaTitle: document.getElementById('agendaTitle'),
             agendaBody: document.getElementById('agendaBody'),
             agendaRefresh: document.getElementById('btnAgendaRefresh'),
-            agenda: document.getElementById('agendaPlaceholder')
+            agenda: document.getElementById('agendaPlaceholder'),
+            agendaTomorrowTitle: document.getElementById('agendaTomorrowTitle'),
+            agendaTomorrowBody: document.getElementById('agendaTomorrowBody'),
+            agendaTomorrowRefresh: document.getElementById('btnAgendaTomorrowRefresh')
         };
 
-        // ruční obnovení agendy (🔄 v hlavičce)
+        // ruční obnovení agendy (🔄 v hlavičce) – každá karta má svoje
         if (this.els.agendaRefresh) {
             this.els.agendaRefresh.addEventListener('click', () => this.renderAgenda());
+        }
+
+        if (this.els.agendaTomorrowRefresh) {
+            this.els.agendaTomorrowRefresh.addEventListener('click', () => this.renderAgenda());
         }
 
         this.initialized = true;
@@ -746,10 +781,15 @@ const Calendar = {
     /* ---------------- agenda dne (fáze 16) ---------------- */
 
     /**
-     * Načte dnešní tréninky ze všech plánů (GET ?action=today) a vykreslí agendu.
-     * Starší (pomalejší) odpověď nesmí přepsat novější – hlídá to agendaSeq.
+     * Načte agendu DVOU dnů ze všech plánů a vykreslí obě karty:
+     *   - „Dnes“  -> GET ?action=today,
+     *   - „Zítra“ -> GET ?action=tomorrow (stejná data, jen jiný den).
      *
-     * @returns {Promise<Array>} skupiny podle plánu (pro testy)
+     * Oba requesty jdou paralelně; když jeden selže, druhá karta se vykreslí dál.
+     * Starší (pomalejší) odpověď nesmí přepsat novější – hlídá to agendaSeq
+     * (zvlášť pro každou kartu).
+     *
+     * @returns {Promise<Array>} skupiny dnešní agendy (pro testy)
      */
     async renderAgenda() {
         this.init();
@@ -759,27 +799,52 @@ const Calendar = {
         }
 
         const seq = ++this.agendaSeq;
+        const seqTomorrow = ++this.agendaTomorrowSeq;
 
-        let groups;
+        const [today, tomorrow] = await Promise.all([
+            this.fetchAgenda('today'),
+            this.fetchAgenda('tomorrow')
+        ]);
 
-        try {
-            groups = await Api.get('/api/day_trainings.php', { action: 'today' });
-        } catch (e) {
-            if (seq === this.agendaSeq) {
-                this.renderAgendaMessage('Agendu se nepodařilo načíst', e.message);
+        if (seq === this.agendaSeq) {
+            if (today.ok) {
+                this.agenda = today.groups;
+                this.renderAgendaList();
+            } else {
+                this.renderAgendaMessage('Agendu se nepodařilo načíst', today.error);
             }
-
-            return [];
         }
 
-        if (seq !== this.agendaSeq) {
-            return this.agenda;
+        if (seqTomorrow === this.agendaTomorrowSeq) {
+            if (tomorrow.ok) {
+                this.agendaTomorrow = tomorrow.groups;
+                this.renderAgendaTomorrowList();
+            } else {
+                this.renderAgendaMessage('Agendu zítřka se nepodařilo načíst', tomorrow.error,
+                    this.els.agendaTomorrowBody, 'agenda-error-tomorrow');
+            }
         }
-
-        this.agenda = Array.isArray(groups) ? groups : [];
-        this.renderAgendaList();
 
         return this.agenda;
+    },
+
+    /**
+     * Jeden request agendy (`action` = today | tomorrow).
+     *
+     * Chyba se vrací jako hodnota (ne výjimkou), aby výpadek jednoho dne
+     * nezabil i druhou kartu.
+     *
+     * @param {string} action today|tomorrow
+     * @returns {Promise<{ok: boolean, groups: Array, error: string}>}
+     */
+    async fetchAgenda(action) {
+        try {
+            const groups = await Api.get('/api/day_trainings.php', { action: action });
+
+            return { ok: true, groups: Array.isArray(groups) ? groups : [], error: '' };
+        } catch (e) {
+            return { ok: false, groups: [], error: (e && e.message) ? e.message : 'neznámá chyba' };
+        }
     },
 
     /** Vykreslí hlavičku s dnešním datem a karty dnešních tréninků. */
@@ -809,6 +874,36 @@ const Calendar = {
         body.appendChild(list);
     },
 
+    /**
+     * Vykreslí kartu ZÍTŘKA – stejná struktura jako dnešní agenda (fáze 20).
+     * Když zítra není žádný trénink, ukáže „Odpočinkový den 🌿“.
+     */
+    renderAgendaTomorrowList() {
+        const body = this.els.agendaTomorrowBody;
+
+        if (!body) {
+            return;
+        }
+
+        body.textContent = '';
+        this.setAgendaTomorrowTitle(this.tomorrowDate());
+
+        if (!this.agendaTomorrow.length) {
+            body.appendChild(this.buildAgendaRestDay());
+
+            return;
+        }
+
+        const list = document.createElement('div');
+        list.className = 'agenda-list';
+        list.id = 'agendaTomorrowList';
+        list.setAttribute('data-role', 'agenda-list-tomorrow');
+
+        this.agendaTomorrow.forEach((group) => list.appendChild(this.buildAgendaPlan(group)));
+
+        body.appendChild(list);
+    },
+
     /** Prázdný stav agendy – dnešní den nemá žádný trénink. */
     buildAgendaEmpty() {
         const note = document.createElement('p');
@@ -820,9 +915,41 @@ const Calendar = {
         return note;
     },
 
-    /** Chybová zpráva místo karet (např. výpadek API). */
-    renderAgendaMessage(title, text) {
-        const body = this.els.agendaBody;
+    /**
+     * Prázdný stav ZÍTŘKA: zítra žádný trénink -> „Odpočinkový den 🌿“.
+     *
+     * Karta nikdy nezůstane prázdná; `data-role` je schválně jiný než u dneška
+     * (`agenda-empty`), aby se prázdné stavy obou karet nedaly splést.
+     */
+    buildAgendaRestDay() {
+        const wrap = document.createElement('div');
+        wrap.className = 'agenda-empty agenda-rest-day';
+        wrap.id = 'agendaTomorrowPlaceholder';
+        wrap.setAttribute('data-role', 'agenda-empty-tomorrow');
+
+        const heading = document.createElement('p');
+        heading.className = 'small fw-semibold mb-1';
+        heading.textContent = 'Odpočinkový den 🌿';
+
+        const note = document.createElement('p');
+        note.className = 'small text-muted mb-0';
+        note.textContent = 'Zítra nemáš naplánovaný žádný trénink.';
+
+        wrap.append(heading, note);
+
+        return wrap;
+    },
+
+    /**
+     * Chybová zpráva místo karet (např. výpadek API).
+     *
+     * @param {string} title
+     * @param {string} text
+     * @param {HTMLElement} [target] kam zprávu vypsat (default = dnešní agenda)
+     * @param {string} [role] data-role nadpisu (default = agenda-error)
+     */
+    renderAgendaMessage(title, text, target, role) {
+        const body = target || this.els.agendaBody;
 
         if (!body) {
             return;
@@ -832,7 +959,7 @@ const Calendar = {
 
         const heading = document.createElement('p');
         heading.className = 'small fw-semibold mb-1 agenda-error';
-        heading.setAttribute('data-role', 'agenda-error');
+        heading.setAttribute('data-role', role || 'agenda-error');
         heading.textContent = title;
 
         const note = document.createElement('p');
@@ -849,17 +976,49 @@ const Calendar = {
         return new Date(now.getFullYear(), now.getMonth(), now.getDate());
     },
 
+    /** Zítřejší datum (lokálně, o půlnoci) – druhá karta agendy (fáze 20). */
+    tomorrowDate() {
+        const today = this.todayDate();
+
+        return new Date(today.getFullYear(), today.getMonth(), today.getDate() + 1);
+    },
+
+    /**
+     * Text hlavičky agendy: „{prefix} — Pondělí 5. 10.“
+     * @param {string} prefix Dnes|Zítra
+     * @param {Date} date
+     * @returns {string}
+     */
+    agendaTitleText(prefix, date) {
+        return prefix + ' — ' + this.DAY_NAMES[this.weekdayIndex(date)]
+            + ' ' + date.getDate() + '. ' + (date.getMonth() + 1) + '.';
+    },
+
     /**
      * Hlavička agendy: „Dnes — Pondělí 5. 10.“
      * @returns {string} vypsaný text (pro testy)
      */
     setAgendaTitle(date) {
-        const text = 'Dnes — ' + this.DAY_NAMES[this.weekdayIndex(date)]
-            + ' ' + date.getDate() + '. ' + (date.getMonth() + 1) + '.';
+        const text = this.agendaTitleText('Dnes', date);
 
         if (this.els.agendaTitle) {
             this.els.agendaTitle.textContent = text;
             this.els.agendaTitle.title = Ui.fmtDate(date);
+        }
+
+        return text;
+    },
+
+    /**
+     * Hlavička zítřejší agendy: „Zítra — Úterý 6. 10.“
+     * @returns {string} vypsaný text (pro testy)
+     */
+    setAgendaTomorrowTitle(date) {
+        const text = this.agendaTitleText('Zítra', date);
+
+        if (this.els.agendaTomorrowTitle) {
+            this.els.agendaTomorrowTitle.textContent = text;
+            this.els.agendaTomorrowTitle.title = Ui.fmtDate(date);
         }
 
         return text;
