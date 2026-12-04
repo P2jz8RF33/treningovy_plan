@@ -27,6 +27,14 @@ header('Cache-Control: no-cache, must-revalidate');
 // Cesta k assetu s cache-bustingem (?v=<čas změny souboru>) – stejná funkce
 // jako v login.php, aby se obě stránky chovaly jednotně.
 $asset = 'asset_url';
+
+// Jméno přihlášeného uživatele do navbaru (dropdown uživatele). Session běží
+// (app_session_start výše), takže ho máme bez dalšího dotazu do DB.
+$userName = trim((string) ($_SESSION['username'] ?? ''));
+
+if ($userName === '') {
+    $userName = 'Uživatel';
+}
 ?>
 <!DOCTYPE html>
 <html lang="cs">
@@ -42,23 +50,33 @@ $asset = 'asset_url';
 </head>
 <body>
 
-<nav id="mainNavbar" class="navbar navbar-expand navbar-light bg-white border-bottom fixed-top py-2">
-    <div class="container-fluid d-flex align-items-center gap-3">
+<!--
+    Navbar (fáze 18) – tři zóny:
+      vlevo    značka (ikona + text)
+      uprostřed výběr aktuálního plánu – mimo collapse, takže je vidět i na mobilu
+      vpravo   „+“ (rychlá akce), dropdown Akce plánu, dropdown Zobrazení,
+               dropdown uživatele s odhlášením
+
+    ID prvků zůstala stejná jako před reorganizací, takže handlery v
+    assets/js/app.js (initNavbar) fungují beze změny logiky. Akce plánu a
+    Zobrazení jsou nově v droppownech – na < lg je schová hamburger.
+-->
+<nav id="mainNavbar" class="navbar navbar-expand-lg navbar-light bg-white border-bottom fixed-top py-2">
+    <div class="container-fluid d-flex align-items-center gap-2">
+
+        <!-- vlevo: značka (vzhled = text, klik = kalendář) -->
         <a class="navbar-brand d-flex align-items-center gap-2 mb-0" href="#/kalendar">
             <span aria-hidden="true">🏋️</span>
             <span class="d-none d-md-inline">Tréninkové plány</span>
         </a>
 
-        <div class="d-flex align-items-center gap-2 flex-grow-1 justify-content-center" id="planBar">
-            <button type="button" id="btnNewPlan" class="btn btn-sm btn-primary text-nowrap">
-                <i class="bi bi-plus-lg"></i> Nový plán
-            </button>
-
+        <!-- uprostřed: aktuální plán (vždy viditelný, i na mobilu) -->
+        <div id="planBar" class="d-flex justify-content-center flex-grow-1">
             <div class="dropdown" id="planDropdown">
                 <button type="button" id="planDropdownBtn"
-                        class="btn btn-sm btn-light border dropdown-toggle"
+                        class="btn btn-sm btn-light border dropdown-toggle text-truncate"
                         data-bs-toggle="dropdown" aria-expanded="false">
-                    <span class="text-muted">Aktuální plán:</span>
+                    <span class="text-muted d-none d-sm-inline">Aktuální plán:</span>
                     <span id="planDropdownLabel">žádný</span>
                 </button>
                 <ul class="dropdown-menu" id="plansDropdownMenu">
@@ -67,42 +85,118 @@ $asset = 'asset_url';
             </div>
         </div>
 
-        <ul class="navbar-nav flex-row align-items-center gap-1" id="mainMenu">
-            <li class="nav-item">
-                <button type="button" id="btnSetDefaultPlan" class="btn btn-sm btn-light nav-icon-btn"
-                        disabled title="Nastavit jako výchozí plán">
-                    <i class="bi bi-star"></i>
-                    <span class="d-none d-lg-inline">Nastavit default</span>
-                </button>
-            </li>
-            <li class="nav-item">
-                <button type="button" id="btnCopyPlan" class="btn btn-sm btn-light nav-icon-btn"
-                        disabled title="Zkopírovat plán">
-                    <i class="bi bi-clipboard"></i>
-                    <span class="d-none d-lg-inline">Zkopírovat plán</span>
-                </button>
-            </li>
-            <li class="nav-item">
-                <button type="button" id="btnDeletePlan" class="btn btn-sm btn-light nav-icon-btn text-danger"
-                        disabled title="Smazat plán">
-                    <i class="bi bi-trash"></i>
-                    <span class="d-none d-lg-inline">Smazat plán</span>
-                </button>
-            </li>
-            <li class="nav-item">
-                <a class="nav-link" href="#/treninky" data-route="#/treninky" title="Knihovna tréninků">
-                    <i class="bi bi-collection"></i>
-                    <span class="d-none d-lg-inline">Knihovna</span>
-                </a>
-            </li>
-            <li class="nav-item">
-                <button type="button" id="btnEditSports" class="btn btn-sm btn-light nav-icon-btn"
-                        title="Editovat sporty">
-                    <i class="bi bi-tags"></i>
-                    <span class="d-none d-lg-inline">Editovat sporty</span>
-                </button>
-            </li>
-        </ul>
+        <!-- hamburger: jen na < lg, otevírá pravou část -->
+        <button class="navbar-toggler" type="button"
+                data-bs-toggle="collapse" data-bs-target="#mainNavbarContent"
+                aria-controls="mainNavbarContent" aria-expanded="false" aria-label="Menu">
+            <span class="navbar-toggler-icon"></span>
+        </button>
+
+        <!-- vpravo: akce plánu / zobrazení / uživatel -->
+        <div class="collapse navbar-collapse flex-grow-0" id="mainNavbarContent">
+
+            <ul class="navbar-nav flex-row flex-wrap align-items-center gap-1" id="mainMenu">
+
+                <!-- rychlá akce: nový plán na jeden klik (stejný handler jako v Akcích) -->
+                <li class="nav-item">
+                    <button type="button" id="btnNewPlanQuick"
+                            class="btn btn-sm btn-primary px-2" title="Nový plán">
+                        <i class="bi bi-plus-lg"></i>
+                    </button>
+                </li>
+
+                <!-- a) Akce plánu -->
+                <li class="nav-item dropdown">
+                    <button type="button" id="planActionsBtn"
+                            class="btn btn-sm btn-light nav-icon-btn dropdown-toggle"
+                            data-bs-toggle="dropdown" aria-expanded="false" title="Akce plánu">
+                        <i class="bi bi-gear"></i>
+                        <span class="d-none d-lg-inline">Akce</span>
+                    </button>
+                    <ul class="dropdown-menu dropdown-menu-end" id="planActionsMenu"
+                        aria-labelledby="planActionsBtn">
+                        <li>
+                            <button type="button" class="dropdown-item" id="btnNewPlan">
+                                <i class="bi bi-plus-lg"></i>Nový plán
+                            </button>
+                        </li>
+                        <li>
+                            <button type="button" class="dropdown-item" id="btnSetDefaultPlan" disabled
+                                    title="Nastavit jako výchozí plán">
+                                <i class="bi bi-star"></i>Nastavit jako default
+                            </button>
+                        </li>
+                        <li>
+                            <button type="button" class="dropdown-item" id="btnCopyPlan" disabled
+                                    title="Zkopírovat plán">
+                                <i class="bi bi-clipboard"></i>Zkopírovat plán
+                            </button>
+                        </li>
+                        <li>
+                            <button type="button" class="dropdown-item text-danger" id="btnDeletePlan" disabled
+                                    title="Smazat plán">
+                                <i class="bi bi-trash"></i>Smazat plán
+                            </button>
+                        </li>
+                        <li><hr class="dropdown-divider"></li>
+                        <li>
+                            <button type="button" class="dropdown-item" id="btnEditSports"
+                                    title="Editovat sporty">
+                                <i class="bi bi-tags"></i>Editovat sporty
+                            </button>
+                        </li>
+                    </ul>
+                </li>
+
+                <!-- b) Zobrazení (hash routy; aktivní položku značí setActiveMenu) -->
+                <li class="nav-item dropdown">
+                    <button type="button" id="viewDropdownBtn"
+                            class="btn btn-sm btn-light nav-icon-btn dropdown-toggle"
+                            data-bs-toggle="dropdown" aria-expanded="false" title="Zobrazení">
+                        <i class="bi bi-grid" id="viewDropdownIcon"></i>
+                        <span class="d-none d-lg-inline" id="viewDropdownLabel">Zobrazení</span>
+                    </button>
+                    <ul class="dropdown-menu dropdown-menu-end" id="viewDropdownMenu"
+                        aria-labelledby="viewDropdownBtn">
+                        <li>
+                            <a class="dropdown-item" href="#/kalendar" data-route="#/kalendar">
+                                <i class="bi bi-calendar3"></i>Tréninkové plány
+                            </a>
+                        </li>
+                        <li>
+                            <a class="dropdown-item" href="#/treninky" data-route="#/treninky">
+                                <i class="bi bi-collection"></i>Knihovna
+                            </a>
+                        </li>
+                    </ul>
+                </li>
+
+                <!-- c) Uživatel + odhlášení -->
+                <li class="nav-item dropdown">
+                    <button type="button" id="userDropdownBtn"
+                            class="btn btn-sm btn-light nav-icon-btn dropdown-toggle"
+                            data-bs-toggle="dropdown" aria-expanded="false"
+                            title="Přihlášen jako <?= htmlspecialchars($userName, ENT_QUOTES, 'UTF-8') ?>">
+                        <i class="bi bi-person-circle"></i>
+                        <span class="d-none d-lg-inline"><?= htmlspecialchars($userName, ENT_QUOTES, 'UTF-8') ?></span>
+                    </button>
+                    <ul class="dropdown-menu dropdown-menu-end" aria-labelledby="userDropdownBtn">
+                        <li>
+                            <span class="dropdown-item-text small text-muted">Přihlášen jako</span>
+                        </li>
+                        <li>
+                            <span class="dropdown-item-text fw-semibold py-0"><?= htmlspecialchars($userName, ENT_QUOTES, 'UTF-8') ?></span>
+                        </li>
+                        <li><hr class="dropdown-divider"></li>
+                        <li>
+                            <button type="button" class="dropdown-item" id="btnLogout">
+                                <i class="bi bi-box-arrow-right"></i>Odhlásit se
+                            </button>
+                        </li>
+                    </ul>
+                </li>
+            </ul>
+        </div>
     </div>
 </nav>
 

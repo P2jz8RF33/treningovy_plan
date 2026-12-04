@@ -2,13 +2,23 @@
  * App – start aplikace, hash router a navbar s plány.
  * Routy: #/kalendar (default), #/treninky
  *
+ * Navbar (fáze 18) je rozdělený na tři zóny: vlevo značka, uprostřed výběr
+ * aktuálního plánu, vpravo tři dropdowny (Akce plánu / Zobrazení / Uživatel)
+ * + rychlé tlačítko „+“ pro nový plán. Všechny handlery visí na ID, takže
+ * přeskládání navbaru JS nijak nemění:
+ *   #btnNewPlanQuick, #btnNewPlan, #btnSetDefaultPlan, #btnCopyPlan,
+ *   #btnDeletePlan, #btnEditSports, #btnLogout, #plansDropdownMenu.
+ *
  * Plány: App.loadPlans() načte GET /api/plans.php, naplní dropdown a vybere
  * výchozí plán (is_default) nebo první v seznamu. App.selectPlan(id) přepne
  * aktuální plán; tlačítka v navbaru volají setDefaultPlan() / deletePlan() /
  * otevření CopyPlanModal (kopie plánu, fáze 17).
  *
- * Sporty: tlačítko „Editovat sporty“ v navbaru otevírá SportModal – správu
- * číselníku sportů (nový / upravit / smazat, assets/js/modals/sport.js).
+ * Sporty: tlačítko „Editovat sporty“ (dropdown Akce plánu) otevírá SportModal –
+ * správu číselníku sportů (nový / upravit / smazat, assets/js/modals/sport.js).
+ *
+ * Uživatel: dropdown na konci navbaru nese jméno ze session a odhlášení
+ * (POST /api/auth.php?action=logout, CSRF jako u ostatních POSTů).
  *
  * Kalendář: App.refreshCalendar() překreslí views/calendar.js pro currentPlanId
  * a k tomu agendu dne (fáze 16). Volá se po výběru plánu, po smazání, při
@@ -21,6 +31,16 @@ const App = {
     },
 
     defaultRoute: '#/kalendar',
+
+    /**
+     * Popisek a ikona tlačítka „Zobrazení“ v navbaru pro jednotlivé routy.
+     * Aktivní položku v dropdownu zvýrazní setActiveMenu(); tohle je jen
+     * popisek samotného tlačítka, aby bylo na první pohled vidět, kde jsme.
+     */
+    viewMeta: {
+        '#/kalendar': { label: 'Tréninkové plány', icon: 'bi-calendar3' },
+        '#/treninky': { label: 'Knihovna', icon: 'bi-collection' }
+    },
 
     /** Plány do navbaru – tak, jak je vrací API (od nejnovějšího). */
     plans: [],
@@ -75,6 +95,7 @@ const App = {
         }
 
         this.els = {
+            newPlanQuickBtn: document.getElementById('btnNewPlanQuick'),
             newPlanBtn: document.getElementById('btnNewPlan'),
             planToggle: document.getElementById('planDropdownBtn'),
             planLabel: document.getElementById('planDropdownLabel'),
@@ -82,11 +103,17 @@ const App = {
             setDefaultBtn: document.getElementById('btnSetDefaultPlan'),
             copyPlanBtn: document.getElementById('btnCopyPlan'),
             deletePlanBtn: document.getElementById('btnDeletePlan'),
-            sportsBtn: document.getElementById('btnEditSports')
+            sportsBtn: document.getElementById('btnEditSports'),
+            logoutBtn: document.getElementById('btnLogout')
         };
 
+        // „+“ v navbaru i položka „Akce → Nový plán“ otevírají stejný modal
+        if (this.els.newPlanQuickBtn) {
+            this.els.newPlanQuickBtn.addEventListener('click', () => this.openPlanModal());
+        }
+
         if (this.els.newPlanBtn) {
-            this.els.newPlanBtn.addEventListener('click', () => PlanModal.open());
+            this.els.newPlanBtn.addEventListener('click', () => this.openPlanModal());
         }
 
         if (this.els.planMenu) {
@@ -122,7 +149,18 @@ const App = {
             });
         }
 
+        if (this.els.logoutBtn) {
+            this.els.logoutBtn.addEventListener('click', () => this.logout());
+        }
+
         this.navbarReady = true;
+    },
+
+    /** Otevře modal nového plánu (tlačítko „+“ i položka „Akce → Nový plán“). */
+    openPlanModal() {
+        if (typeof PlanModal !== 'undefined') {
+            PlanModal.open();
+        }
     },
 
     /** Najde plán v App.plans podle id (nebo null). */
@@ -328,7 +366,29 @@ const App = {
         }
     },
 
-    /** Zvýrazní položku menu podle data-route. */
+    /**
+     * Odhlášení (dropdown uživatele na konci navbaru).
+     * Server zruší session a vrátí { redirect: 'login.php' } – cíl přesměrování
+     * tedy určuje server, stejně jako u 401 v Api.redirectToLogin().
+     */
+    async logout() {
+        try {
+            const data = await Api.post('/api/auth.php?action=logout', {});
+            const target = String((data && data.redirect) || 'login.php').replace(/^\/+/, '');
+
+            window.location.href = (Api.base || '') + '/' + target;
+        } catch (e) {
+            Ui.toast('Odhlášení se nepodařilo: ' + e.message, 'danger');
+        }
+    },
+
+    /**
+     * Zvýrazní položku menu podle data-route a popisek tlačítka „Zobrazení“.
+     *
+     * Prvky hledáme vždy znovu přes getElementById (ne z cache), protože
+     * se jedná o statický markup, který se za běhu nemění – a testy (spa) si
+     * #mainMenu klidně přepíšou, takže na existenci nesmíme spoléhat.
+     */
     setActiveMenu(hash) {
         document.querySelectorAll('#mainMenu [data-route]').forEach((item) => {
             const isActive = item.getAttribute('data-route') === hash;
@@ -340,6 +400,24 @@ const App = {
                 item.removeAttribute('aria-current');
             }
         });
+
+        // popisek + ikona tlačítka „Zobrazení“ (na mobilu je vidět jen ikona)
+        const meta = this.viewMeta[hash] || null;
+
+        if (!meta) {
+            return;
+        }
+
+        const label = document.getElementById('viewDropdownLabel');
+        const icon = document.getElementById('viewDropdownIcon');
+
+        if (label) {
+            label.textContent = meta.label;
+        }
+
+        if (icon) {
+            icon.className = 'bi ' + meta.icon;
+        }
     }
 };
 

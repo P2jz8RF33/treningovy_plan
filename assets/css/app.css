@@ -753,22 +753,30 @@ button.calendar-day:not(:disabled):hover {
     border-radius: .5rem;
 }
 
-/* ---------- navbar: plány ---------- */
+/* ---------- navbar: značka, výběr plánu, akce ---------- */
 #mainNavbar {
     z-index: 1030;
 }
 
+/* značka je odkaz na kalendář, ale chová se jako text (bez změny barvy) */
 #mainNavbar .navbar-brand {
     font-weight: 600;
     white-space: nowrap;
 }
 
+#mainNavbar .navbar-brand:hover,
+#mainNavbar .navbar-brand:focus {
+    color: inherit;
+}
+
+/* střed navbaru: aktuální plán – dlouhý název nesmí nic roztlačit */
 #planBar {
     min-width: 0;
 }
 
 #planDropdownBtn {
-    max-width: 24rem;
+    max-width: 26rem;
+    min-width: 0;
 }
 
 /* dlouhý název plánu nesmí roztáhnout navbar */
@@ -791,14 +799,38 @@ button.calendar-day:not(:disabled):hover {
     max-width: 13rem;
 }
 
-/* ikonová tlačítka vpravo drží stejnou výšku jako odkazy */
+/* ✓ u aktivního plánu; prázdné ::before u ostatních drží stejné zarovnání */
+.plan-menu-item::before {
+    content: "";
+    flex: 0 0 1rem;
+    display: inline-block;
+    text-align: center;
+}
+
+.plan-menu-item.active::before {
+    content: "✓";
+    font-weight: 700;
+}
+
+/* hamburger – jen na < lg, drží kompaktní vzhled navbaru */
+#mainNavbar .navbar-toggler {
+    padding: .25rem .4rem;
+    border-color: transparent;
+}
+
+#mainNavbar .navbar-toggler:focus-visible {
+    box-shadow: 0 0 0 .15rem rgba(13, 110, 253, .35);
+}
+
+/* ikonová tlačítka a toggle dropdownů vpravo – stejná výška jako odkazy */
 #mainMenu .btn.nav-icon-btn {
     padding: .25rem .5rem;
     border-color: transparent;
     background-color: transparent;
 }
 
-#mainMenu .btn.nav-icon-btn:not(:disabled):hover {
+#mainMenu .btn.nav-icon-btn:not(:disabled):hover,
+#mainMenu .btn.nav-icon-btn[aria-expanded="true"] {
     background-color: rgba(0, 0, 0, .05);
 }
 
@@ -808,6 +840,55 @@ button.calendar-day:not(:disabled):hover {
 
 #mainMenu .nav-link {
     padding: .25rem .5rem;
+}
+
+/* dropdowny v navbaru: menší písmo + světlá varianta aktivní položky */
+#mainMenu .dropdown-menu {
+    --bs-dropdown-font-size: .9rem;
+    --bs-dropdown-link-active-bg: #e7f1ff;
+    --bs-dropdown-link-active-color: #0a58ca;
+}
+
+/* ikony v droppownech mají pevnou šířku, aby texty začínaly na jedné ose
+   (renderPlans() přepisuje className ikony hvězdičky, proto odsazení řeší CSS) */
+#mainMenu .dropdown-menu .dropdown-item i {
+    display: inline-block;
+    width: 1rem;
+    margin-right: .5rem;
+    text-align: center;
+}
+
+/* Zobrazení: ✓ u aktivní položky (stav přepíná App.setActiveMenu) */
+#viewDropdownMenu .dropdown-item {
+    display: flex;
+    align-items: center;
+}
+
+#viewDropdownMenu .dropdown-item.active {
+    font-weight: 600;
+}
+
+#viewDropdownMenu .dropdown-item.active::after {
+    content: "✓";
+    margin-left: auto;
+    padding-left: .5rem;
+    font-weight: 700;
+}
+
+/* dropdown uživatele: jméno pod popiskem, bez zbytečné výšky */
+#mainMenu .dropdown-item-text.fw-semibold {
+    padding-top: 0;
+}
+
+/* na malých displejích musí zůstat místo na hamburger */
+@media (max-width: 575.98px) {
+    #planDropdownBtn {
+        max-width: 11rem;
+    }
+
+    #planDropdownLabel {
+        max-width: 8.5rem;
+    }
 }
 
 /* ---------- modal sportů: formulář nového / upravovaného sportu ---------- */
