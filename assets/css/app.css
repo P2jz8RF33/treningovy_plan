@@ -217,7 +217,9 @@ button.calendar-day:not(:disabled):hover {
 
 /* ---------- kalendář: tréninky v buňce – název + ikony jednotek (fáze 21) ---------- */
 /* Buňka je mini agenda: za každý trénink malý nadpis s názvem a pod ním
-   řádek ikon jednotek (jedna ikona = jeden sport, popis nese tooltip). */
+   řádek ikon jednotek (jedna ikona = jedna jednotka, takže když se stejný
+   sport v tréninku opakuje, je ikona v řádku víckrát; popis nese tooltip).
+   Ikony se v řádku zalamují, aby se jich vedle sebe vešlo i víc. */
 .calendar-day-training {
     display: flex;
     flex-direction: column;
@@ -1303,6 +1305,17 @@ button.calendar-day:not(:disabled):hover {
 
     .stats-kpi-main {
         font-size: 1.3rem;
+    }
+
+    /* grafy na mobilu níž, ať se vejde i tabulka (stejná hodnota jako
+       Stats.CHART_HEIGHT_MOBILE v assets/js/views/stats.js) */
+    .stats-chart {
+        min-height: 250px;
+    }
+
+    /* popisky sportů/plánů na úzkém displeji zmenšit, ať se nepřekrývají */
+    .stats-charts .highcharts-axis-labels text {
+        font-size: .65rem !important;
     }
 }
 

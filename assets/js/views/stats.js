@@ -1,18 +1,25 @@
 /**
- * Stats – statistiky (routa #/stats, fáze 22).
+ * Stats – statistiky (routa #/stats, fáze 22, grafy fáze W).
  *
  * Všechna čísla počítá server (GET /api/stats.php), tahle stránka jen kreslí:
  *   - filtr v URL (#/stats?plan=1&sport=2) je jediný zdroj pravdy; ovládací
  *     prvky mění hash a překreslení zajistí router (App.route -> Stats.activate),
  *     takže funguje i tlačítko Zpět a odkaz na konkrétní pohled jde poslat,
- *   - KPI karty, kumulativní graf i tabulka vznikají z jedné odpovědi, takže
- *     se nikdy nemůžou rozjet proti sobě,
- *   - přepínač metriky (km / hodiny / tréninky) jen překreslí grafy z už
+ *   - KPI karty, tři grafy i tabulka vznikají z jedné odpovědi, takže se nikdy
+ *     nemůžou rozjet proti sobě,
+ *   - přepínač metriky (vzdálenost / čas / tréninky) jen překreslí grafy z už
  *     načtených dat – bez dalšího requestu.
  *
- * Drilldown: každý řádek rozpadu nese `drilldown` = filtr, který se má
- * aplikovat (plán -> sport -> den). Klient tedy nezná pravidla drilldownu,
- * jen aplikuje, co server pošle; na poslední úrovni je drilldown null.
+ * Grafy:
+ *   1) #statsTimelineChart – kumulativní progres v čase (naplánováno vs. hotovo),
+ *   2) #statsSportChart    – rozpad podle sportu (vždy, paleta barev sportů),
+ *   3) #statsPlanChart     – rozpad podle plánu (jen při „všechny plány“).
+ * Rozpady 2) a 3) chodí ze serveru jako `breakdowns.sport` / `breakdowns.plan`
+ * (stejná data jako tabulka, jen jiná úroveň), takže se dají kreslit oba naráz.
+ *
+ * Drilldown: každý řádek rozpadu (i sloupec grafu) nese `drilldown` = filtr,
+ * který se má aplikovat (plán -> sport -> den). Klient tedy nezná pravidla
+ * drilldownu, jen aplikuje, co server pošle; na poslední úrovni je null.
  */
 const Stats = {
     /** Naposledy načtená odpověď API (null = ještě nic / chyba). */
@@ -24,18 +31,28 @@ const Stats = {
     /** Zvolená metrika grafů – všechna data chodí najednou. */
     metric: 'distance',
 
-    /** Highcharts instance (kreslí se do prázdných divů v index.php). */
-    charts: { timeline: null, breakdown: null },
+    /** Highcharts instance podle klíčů (kreslí se do divů v render()). */
+    charts: { timeline: null, sport: null, plan: null },
 
     /** true = Highcharts už dostal globální setOptions. */
     chartsReady: false,
 
+    /** Výška grafů: desktop / mobil (stejná čísla jako v app.css). */
+    CHART_HEIGHT: 300,
+    CHART_HEIGHT_MOBILE: 250,
+
     /** Nabídka přepínače metriky (label = text na tlačítku). */
     METRICS: [
-        { key: 'distance', label: 'km' },
-        { key: 'time', label: 'hodiny' },
-        { key: 'count', label: 'tréninky' }
+        { key: 'distance', label: 'Vzdálenost' },
+        { key: 'time', label: 'Čas' },
+        { key: 'count', label: 'Tréninky' }
     ],
+
+    /**
+     * Paleta pro sloupce podle sportu (Bootstrap 5 tóny + pár doplňkových).
+     * Sporty nad 7 se cyklí – rozpad podle sportu jich tolik nemívá.
+     */
+    SPORT_COLORS: ['#0d6efd', '#198754', '#fd7e14', '#6f42c1', '#20c997', '#dc3545', '#ffc107'],
 
     /** Popisky úrovní rozpadu (titulek karty + hlavička prvního sloupce). */
     GROUP_LABELS: {
@@ -146,6 +163,10 @@ const Stats = {
         if (root) {
             Ui.loading(root, true);
         }
+
+        // Kolečko i v grafech – při drilldownu zůstávají na obrazovce stará
+        // data, takže musí být vidět, že se počítá nový stav.
+        this.showLoading();
 
         try {
             const data = await Api.get('/api/stats.php', {
@@ -540,29 +561,51 @@ const Stats = {
 
     /* ---------------- grafy ---------------- */
 
-    /** Dva grafy vedle sebe: kumulativní progres + rozpad s drilldownem. */
+    /**
+     * Grafy: kumulativní progres přes celou šířku a pod ním rozpad podle
+     * sportu + podle plánu. Graf podle plánu se kreslí jen při „všechny plány“
+     * (`breakdowns.plan` chybí) – jinak by jen opakoval filtr.
+     */
     buildChartRow(data) {
-        const row = this.node('div', 'row g-3 mb-3');
+        const wrap = this.node('div', 'stats-charts');
 
-        const timelineCol = this.node('div', 'col-12 col-xl-7');
+        const timelineRow = this.node('div', 'row g-3 mb-3');
+        const timelineCol = this.node('div', 'col-12');
         timelineCol.appendChild(this.buildChartCard({
             title: 'Kumulativní progres',
             subtitle: 'naplánováno vs. odtrénováno v čase',
-            chartId: 'statsTimeline',
+            chartId: 'statsTimelineChart',
             extra: [this.buildMetricToggle()]
         }));
-        row.appendChild(timelineCol);
+        timelineRow.appendChild(timelineCol);
+        wrap.appendChild(timelineRow);
 
-        const breakdownCol = this.node('div', 'col-12 col-xl-5');
-        breakdownCol.appendChild(this.buildChartCard({
-            title: this.GROUP_LABELS[data.breakdown.group_by].title,
-            subtitle: 'klikni na sloupec pro detail',
-            chartId: 'statsBreakdown',
+        const planRows = this.planRows(data);
+        const breakdownRow = this.node('div', 'row g-3 mb-3');
+
+        const sportCol = this.node('div', planRows ? 'col-12 col-xl-6' : 'col-12');
+        sportCol.appendChild(this.buildChartCard({
+            title: 'Rozpad podle sportu',
+            subtitle: 'klikni na sloupec pro detail sportu',
+            chartId: 'statsSportChart',
             extra: []
         }));
-        row.appendChild(breakdownCol);
+        breakdownRow.appendChild(sportCol);
 
-        return row;
+        if (planRows) {
+            const planCol = this.node('div', 'col-12 col-xl-6');
+            planCol.appendChild(this.buildChartCard({
+                title: 'Rozpad podle plánu',
+                subtitle: 'klikni na sloupec pro detail plánu',
+                chartId: 'statsPlanChart',
+                extra: []
+            }));
+            breakdownRow.appendChild(planCol);
+        }
+
+        wrap.appendChild(breakdownRow);
+
+        return wrap;
     },
 
     /** Karta s grafem (titulek, podtitulek a místo pro HTML Highcharts). */
@@ -621,9 +664,28 @@ const Stats = {
         this.render();
     },
 
+    /** Roztočí „Načítám…“ v existujících grafech (během requestu). */
+    showLoading() {
+        if (typeof Highcharts === 'undefined') {
+            return;
+        }
+
+        Object.keys(this.charts).forEach((key) => {
+            const chart = this.charts[key];
+
+            if (chart && typeof chart.showLoading === 'function') {
+                try {
+                    chart.showLoading('Načítám…');
+                } catch (e) {
+                    // graf mohl být mezitím zlikvidován – nic se neděje
+                }
+            }
+        });
+    },
+
     /** Zruší existující Highcharts instance (před překreslením). */
     destroyCharts() {
-        ['timeline', 'breakdown'].forEach((key) => {
+        ['timeline', 'sport', 'plan'].forEach((key) => {
             const chart = this.charts[key];
 
             if (chart && typeof chart.destroy === 'function') {
@@ -639,30 +701,56 @@ const Stats = {
     },
 
     /**
-     * Vykreslí oba grafy. Když Highcharts chybí, ukáže se místo grafu
+     * Vykreslí tři grafy. Když Highcharts chybí, ukáže se místo grafu
      * vysvětlující text – tabulka a KPI karty fungují dál.
      */
     drawCharts(data) {
         if (typeof Highcharts === 'undefined') {
-            this.chartPlaceholder('statsTimeline', 'Graf se nepodařilo načíst (Highcharts není dostupný).');
-            this.chartPlaceholder('statsBreakdown', 'Graf se nepodařilo načíst (Highcharts není dostupný).');
+            ['statsTimelineChart', 'statsSportChart', 'statsPlanChart'].forEach((id) => {
+                this.chartPlaceholder(id, 'Graf se nepodařilo načíst (Highcharts není dostupný).');
+            });
 
             return;
         }
 
         this.initChartOptions();
 
-        if (this.timelineHasValues(data, this.metric)) {
-            this.charts.timeline = Highcharts.chart('statsTimeline', this.timelineOptions(data, this.metric));
-        } else {
-            this.chartPlaceholder('statsTimeline', 'Pro tuto metriku nejsou v rozsahu žádná data – zkus jinou (km / hodiny / tréninky).');
+        this.chartTimeline(data);
+        this.chartBreakdown('sport', 'statsSportChart', this.sportRows(data), data);
+        this.chartBreakdown('plan', 'statsPlanChart', this.planRows(data), data);
+    },
+
+    /** Graf 1: kumulativní progres (nebo text, když metrika nemá data). */
+    chartTimeline(data) {
+        if (!this.timelineHasValues(data, this.metric)) {
+            this.chartPlaceholder(
+                'statsTimelineChart',
+                'Pro tuto metriku nejsou v rozsahu žádná data – zkus jinou (vzdálenost / čas / tréninky).'
+            );
+
+            return;
         }
 
-        if (this.breakdownHasValues(data, this.metric)) {
-            this.charts.breakdown = Highcharts.chart('statsBreakdown', this.breakdownOptions(data, this.metric));
-        } else {
-            this.chartPlaceholder('statsBreakdown', 'Pro tuto metriku nejsou v rozsahu žádná data.');
+        this.charts.timeline = Highcharts.chart('statsTimelineChart', this.timelineOptions(data, this.metric));
+    },
+
+    /** Graf 2/3: sloupcový rozpad (null řádky = graf se nekreslí). */
+    chartBreakdown(key, chartId, rows, data) {
+        if (!rows) {
+            return;
         }
+
+        if (!this.rowsHaveValues(rows, this.metric)) {
+            this.chartPlaceholder(chartId, 'Pro tuto metriku nejsou v rozsahu žádná data.');
+
+            return;
+        }
+
+        const options = key === 'sport'
+            ? this.sportChartOptions(data, this.metric, rows)
+            : this.planChartOptions(data, this.metric, rows);
+
+        this.charts[key] = Highcharts.chart(chartId, options);
     },
 
     /** Text místo grafu (prázdná data / chybějící knihovna). */
@@ -745,9 +833,65 @@ const Stats = {
             || this.metricValue(row.completed, metric) > 0);
     },
 
-    /** Má rozpad pro tuto metriku co kreslit? */
-    breakdownHasValues(data, metric) {
-        return data.breakdown.rows.some((row) => this.metricValue(row.planned, metric) > 0);
+    /**
+     * Řádky pro graf podle sportu. Server posílá rozpad podle sportu vždy
+     * (`breakdowns.sport`, počítaný bez filtru sportu, aby šly ostatní sporty
+     * ztlumit); fallback je aktuální rozpad, kdyby pole chybělo (starší API).
+     */
+    sportRows(data) {
+        if (data.breakdowns && data.breakdowns.sport) {
+            return data.breakdowns.sport.rows;
+        }
+
+        return data.breakdown.group_by === 'sport' ? data.breakdown.rows : [];
+    },
+
+    /**
+     * Řádky pro graf podle plánu; null = graf se vůbec nekreslí (je vybraný
+     * konkrétní plán, takže rozpad podle plánu nedává smysl).
+     */
+    planRows(data) {
+        if (data.breakdowns && data.breakdowns.plan) {
+            return data.breakdowns.plan.rows;
+        }
+
+        if (!data.filters.plan_id && data.breakdown.group_by === 'plan') {
+            return data.breakdown.rows;
+        }
+
+        return null;
+    },
+
+    /** Mají řádky pro tuto metriku co kreslit? */
+    rowsHaveValues(rows, metric) {
+        return (rows || []).some((row) => this.metricValue(row.planned, metric) > 0
+            || this.metricValue(row.completed, metric) > 0);
+    },
+
+    /**
+     * „5 km / 3 km (60 %)“ – naplánováno / odtrénováno s podílem. Používá se
+     * v tooltipech všech grafů, aby čísla vypadala všude stejně.
+     */
+    pairText(planned, completed, metric) {
+        const unit = this.metricUnit(metric);
+        const suffix = unit ? ' ' + unit : '';
+        const fmt = (value) => Number(value || 0).toLocaleString('cs-CZ', { maximumFractionDigits: 1 });
+        const percent = Number(planned) > 0
+            ? ' (' + Math.round((Number(completed) / Number(planned)) * 100) + ' %)'
+            : '';
+
+        return fmt(planned) + suffix + ' / ' + fmt(completed) + suffix + percent;
+    },
+
+    /** „2026-12-01“ -> „1. 12.“ (popisek do tooltipu časové osy). */
+    shortDate(date) {
+        const parts = String(date).split('-');
+
+        if (parts.length < 3) {
+            return String(date);
+        }
+
+        return Number(parts[2]) + '. ' + Number(parts[1]) + '.';
     },
 
     /**
@@ -794,13 +938,20 @@ const Stats = {
     /** Kumulativní plocha: naplánováno vs. odtrénováno. */
     timelineOptions(data, metric) {
         const series = this.timelineSeries(data, metric);
-        const unit = this.metricUnit(metric);
+        const self = this;
         const labels = { day: '%e. %b', week: '%e. %b', month: '%b %y' };
+
+        // x -> datum bucketu, aby tooltip ukázal přesně to, co poslal server
+        const dates = {};
+
+        data.timeline.forEach((row) => {
+            dates[this.utcFromDate(row.date)] = row.date;
+        });
 
         return {
             chart: {
                 type: 'area',
-                height: 300,
+                height: this.CHART_HEIGHT,
                 backgroundColor: 'transparent',
                 spacing: [10, 12, 8, 8]
             },
@@ -822,8 +973,12 @@ const Stats = {
             },
             tooltip: {
                 shared: true,
-                valueSuffix: unit ? ' ' + unit : '',
-                xDateFormat: '%e. %m. %Y'
+                formatter: function () {
+                    const values = this.points ? this.points.map((point) => point.y) : [this.y];
+                    const date = dates[this.x] ? self.shortDate(dates[this.x]) : String(this.key || '');
+
+                    return '<b>' + date + ':</b> ' + self.pairText(values[0] || 0, values[1] || 0, metric);
+                }
             },
             legend: { align: 'left', verticalAlign: 'top', y: -4 },
             plotOptions: {
@@ -840,6 +995,16 @@ const Stats = {
                 keyboardNavigation: { enabled: true },
                 description: 'Kumulativní součet naplánovaných a odtrénovaných hodnot v čase.'
             },
+            responsive: {
+                rules: [{
+                    condition: { maxWidth: 576 },
+                    chartOptions: {
+                        chart: { height: this.CHART_HEIGHT_MOBILE },
+                        legend: { align: 'left', verticalAlign: 'top', y: -2 },
+                        yAxis: { title: { text: null } }
+                    }
+                }]
+            },
             series: [
                 { name: 'Naplánováno', color: '#0d6efd', data: series.planned },
                 { name: 'Odtrénováno', color: '#198754', data: series.completed }
@@ -848,18 +1013,75 @@ const Stats = {
     },
 
     /**
-     * Sloupcový rozpad s drilldownem. Kliknutí na sloupec aplikuje filtr
-     * z `row.drilldown`; na poslední úrovni (den) je null, takže se nic neděje.
+     * Graf 2: rozpad podle sportu. Každý sport má barvu z palety; když je
+     * filtr sportu aktivní, ostatní sporty se ztlumí, aby vybraný vyskočil.
+     * Kliknutí na sloupec aplikuje filtr z `row.drilldown`.
      */
-    breakdownOptions(data, metric) {
-        const rows = data.breakdown.rows;
-        const unit = this.metricUnit(metric);
+    sportChartOptions(data, metric, rows) {
+        const activeSport = data.filters.sport_id === null || data.filters.sport_id === undefined
+            ? null
+            : Number(data.filters.sport_id);
+
+        return this.barChartOptions({
+            rows,
+            metric,
+            tooltipLabel: (row) => row.label,
+            description: 'Rozpad naplánovaných a odtrénovaných hodnot podle sportů; kliknutím na sloupec se přidá filtr sportu.',
+            pointColor: (row, index, kind) => this.sportPointColor(row, index, activeSport, kind)
+        });
+    },
+
+    /**
+     * Graf 3: rozpad podle plánu (jen při „všechny plány“). Popisek v tooltipu
+     * nese i rozsah plánu, aby šlo poznat, o který plán jde.
+     */
+    planChartOptions(data, metric, rows) {
+        const plansById = {};
+
+        (data.filters.plans || []).forEach((plan) => {
+            plansById[Number(plan.id)] = plan;
+        });
+
+        return this.barChartOptions({
+            rows,
+            metric,
+            description: 'Rozpad naplánovaných a odtrénovaných hodnot podle plánů; kliknutím na sloupec se přidá filtr plánu.',
+            tooltipLabel: (row) => {
+                const plan = plansById[Number(row.id)] || null;
+
+                if (!plan) {
+                    return row.label;
+                }
+
+                return row.label + ' (' + this.shortDate(plan.date_from) + '–' + this.shortDate(plan.date_to) + ')';
+            }
+        });
+    },
+
+    /**
+     * Společný základ obou sloupcových grafů: dvě řady (naplánováno /
+     * odtrénováno), klikatelné sloupce, tooltip „Běh: 30 km / 20 km (67 %)“
+     * a responzivní výška (300 px, na mobilu 250 px).
+     */
+    barChartOptions(spec) {
+        const rows = spec.rows;
+        const metric = spec.metric;
         const self = this;
 
-        const points = (kind) => rows.map((row) => ({
-            y: this.round(this.metricValue(row[kind], metric)),
-            name: row.label
-        }));
+        const points = (kind) => rows.map((row, index) => {
+            const point = {
+                y: this.round(this.metricValue(row[kind], metric)),
+                name: row.label
+            };
+
+            const color = spec.pointColor ? spec.pointColor(row, index, kind) : null;
+
+            if (color) {
+                point.color = color;
+            }
+
+            return point;
+        });
 
         const onClick = function () {
             const row = rows[this.index] || null;
@@ -872,7 +1094,7 @@ const Stats = {
         return {
             chart: {
                 type: 'column',
-                height: 300,
+                height: this.CHART_HEIGHT,
                 backgroundColor: 'transparent',
                 spacing: [10, 12, 8, 8]
             },
@@ -892,7 +1114,20 @@ const Stats = {
             },
             tooltip: {
                 shared: true,
-                valueSuffix: unit ? ' ' + unit : ''
+                formatter: function () {
+                    const point = this.points ? this.points[0].point : this.point;
+                    const row = rows[point.index] || null;
+
+                    if (!row) {
+                        return false;
+                    }
+
+                    return '<b>' + spec.tooltipLabel(row) + '</b>: ' + self.pairText(
+                        self.metricValue(row.planned, metric),
+                        self.metricValue(row.completed, metric),
+                        metric
+                    );
+                }
             },
             legend: { align: 'left', verticalAlign: 'top', y: -4 },
             plotOptions: {
@@ -909,13 +1144,45 @@ const Stats = {
             accessibility: {
                 enabled: true,
                 keyboardNavigation: { enabled: true },
-                description: 'Rozpad naplánovaných a odtrénovaných hodnot; kliknutím na sloupec se přidá filtr.'
+                description: spec.description
+            },
+            responsive: {
+                rules: [{
+                    condition: { maxWidth: 576 },
+                    chartOptions: {
+                        chart: { height: this.CHART_HEIGHT_MOBILE },
+                        legend: { align: 'left', verticalAlign: 'top', y: -2 },
+                        xAxis: { labels: { rotation: -45, style: { fontSize: '10px' } } },
+                        yAxis: { title: { text: null } }
+                    }
+                }]
             },
             series: [
                 { name: 'Naplánováno', color: '#0d6efd', data: points('planned') },
                 { name: 'Odtrénováno', color: '#198754', data: points('completed') }
             ]
         };
+    },
+
+    /**
+     * Barva sloupce sportu: plný odstín = naplánováno, ztlumený = odtrénováno,
+     * a při aktivním filtru sportu se ostatní sporty ztlumí na 30 %.
+     */
+    sportPointColor(row, index, activeSportId, kind) {
+        const base = this.SPORT_COLORS[index % this.SPORT_COLORS.length];
+        const dimmed = activeSportId !== null && (row.id === null || Number(row.id) !== activeSportId);
+
+        if (typeof Highcharts.color !== 'function') {
+            return dimmed ? '#dee2e6' : base;
+        }
+
+        const color = Highcharts.color(base);
+
+        if (dimmed) {
+            return color.setOpacity(0.3).get();
+        }
+
+        return kind === 'completed' ? color.setOpacity(0.55).get() : color.get();
     },
 
     /* ---------------- tabulka rozpadu ---------------- */

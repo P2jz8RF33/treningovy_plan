@@ -14,8 +14,10 @@
  * (fáze 13, assets/js/modals/day.js).
  *
  * Buňka dne (fáze 21) vypadá jako mini agenda: za každý trénink jeho NÁZEV
- * a pod ním ikony jednotek (jedna ikona = jeden sport, tooltip nese název
- * jednotky a její vzdálenost/čas, např. „1km bazen, 1 km“). Do buňky se vejdou
+ * a pod ním ikony jednotek (jedna ikona = jedna jednotka v pořadí agenda,
+ * tooltip nese název jednotky a její vzdálenost/čas, např. „1km bazen, 1 km“).
+ * Když se stejný sport v tréninku opakuje (procházka, posilování, procházka),
+ * kreslí se ikona vícekrát – buňka zobrazí všechny aktivity. Do buňky se vejdou
  * MAX_TRAININGS tréninky (počítá se s max. 3 na den), zbytek schová „+N“;
  * stejně tak MAX_ICONS ikon na trénink.
  *
@@ -718,33 +720,24 @@ const Calendar = {
     },
 
     /**
-     * Ikony jednotek tréninku – jedna ikona na sport, v pořadí položek (sort_order).
+     * Ikony jednotek tréninku – JEDNA IKONA NA JEDNOTKU, v pořadí položek
+     * (sort_order z API), takže buňka dne ukáže všechny aktivity tréninku.
      *
-     * Když má trénink dvě jednotky stejného sportu (např. dva během odlišné
-     * délky), ikona se nekreslí dvakrát: tooltip spojí popisky obou jednotek
-     * („5 km, 30:00 / 10 km, 1:00:00“).
+     * Když má trénink dvě jednotky stejného sportu (např. „procházka 1 km“,
+     * „posilování 50 min“, „procházka 1 km“), kreslí se ikona procházky
+     * dvakrát – jednou za každou jednotku a v pořadí, v jakém jsou v agendě.
+     * Duplicity proto NEslučujeme (dřív se stejný sport kreslil jen jednou
+     * a popisky se spojovaly do jednoho tooltipu „… / …“).
      *
      * @param {object} training
      * @returns {Array<{icon: string, label: string}>}
      */
     unitIcons(training) {
         const items = Array.isArray(training && training.items) ? training.items : [];
-        const byIcon = new Map();
 
-        items.forEach((item) => {
-            const icon = String((item && item.sport_icon) || '');
-
-            if (!icon) {
-                return;
-            }
-
-            const label = this.unitLabel(item);
-            const known = byIcon.get(icon);
-
-            byIcon.set(icon, known ? known + ' / ' + label : label);
-        });
-
-        return Array.from(byIcon, ([icon, label]) => ({ icon: icon, label: label }));
+        return items
+            .filter((item) => !!(item && item.sport_icon))
+            .map((item) => ({ icon: String(item.sport_icon), label: this.unitLabel(item) }));
     },
 
     /**

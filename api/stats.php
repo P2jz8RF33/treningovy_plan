@@ -72,26 +72,34 @@ if ($sportId !== null) {
     }
 }
 
-$trainings = list_scope_trainings($userId, $planId);
-$items     = list_scope_items($userId, $planId, $sportId);
+[$trainings, $items] = load_scope($userId, $planId, $sportId);
 
-// Filtr sportu zužuje i množinu tréninků – jinak by do počtů a úspěšnosti
-// vstoupily i tréninky, které ten sport vůbec neobsahují. Trénink bez položek
-// tím při sport filtru správně zmizí.
-if ($sportId !== null) {
-    $withSport = [];
+// Grafy fáze W kreslí rozpad podle sportu i podle plánu najednou, takže
+// potřebují i data „o úroveň výš“: sport bez filtru sportu a plán bez filtru
+// plánu. Dotazy se kešují (load_scope), takže se stejná data nenačítají dvakrát.
+$facets = ['sport' => null, 'plan' => null];
 
-    foreach ($items as $item) {
-        $withSport[(int) $item['day_training_id']] = true;
-    }
+[$sportTrainings, $sportItems] = load_scope($userId, $planId, null);
+$facets['sport'] = facet_breakdown('sport', $plans, $sportTrainings, $sportItems, $today);
 
-    $trainings = array_values(array_filter(
-        $trainings,
-        static fn (array $training): bool => isset($withSport[(int) $training['id']])
-    ));
+// Graf podle plánu se zobrazuje jen při „všechny plány“, jinde by neměl co
+// kreslit – data (a dotazy) si tím pádem ušetříme.
+if ($planId === null) {
+    [$planTrainings, $planItems] = load_scope($userId, null, $sportId);
+    $facets['plan'] = facet_breakdown('plan', $plans, $planTrainings, $planItems, $today);
 }
 
-json_ok(aggregate_stats($plans, $sports, $trainings, $items, $planId, $sportId, $groupByParam, $today));
+json_ok(aggregate_stats(
+    $plans,
+    $sports,
+    $trainings,
+    $items,
+    $planId,
+    $sportId,
+    $groupByParam,
+    $today,
+    $facets
+));
 
 // =================================================================
 // Agregace
@@ -105,6 +113,7 @@ json_ok(aggregate_stats($plans, $sports, $trainings, $items, $planId, $sportId, 
  * @param array<int, array<string, mixed>> $trainings
  * @param array<int, array<string, mixed>> $items
  * @param string|null $groupBy vynucená úroveň rozpadu (null = odvodit z filtrů)
+ * @param array<string, array<string, mixed>|null> $facets rozpady pro grafy (plan / sport)
  * @return array<string, mixed>
  */
 function aggregate_stats(
@@ -115,10 +124,81 @@ function aggregate_stats(
     ?int $planId,
     ?int $sportId,
     ?string $groupBy,
-    string $today
+    string $today,
+    array $facets = []
 ): array {
     $groupBy = resolve_group_by($planId, $sportId, $groupBy);
 
+    $state     = collect_rows($plans, $trainings, $items, $today);
+    $kpi       = $state['kpi'];
+    $remaining = diff_metrics($kpi['planned'], $kpi['completed']);
+    $success   = success_rate($state['upTo'], $state['upToDone']);
+
+    // --- časová osa (bucket podle délky rozsahu) ------------------------
+    $range  = resolve_range($plans, $planId, $state['dayRows'], $today);
+    $bucket = resolve_bucket($range['from'], $range['to']);
+
+    $timeline = build_timeline($state['dayRows'], $bucket);
+
+    // --- rozpad pro tabulku (aktuální úroveň drilldownu) ---------------
+    $rows = build_breakdown_rows($groupBy, $state['planRows'], $state['sportRows'], $state['dayRows']);
+
+    return [
+        'filters' => [
+            'plan_id'  => $planId,
+            'sport_id' => $sportId,
+            'group_by' => $groupBy,
+            'today'    => $today,
+            'range'    => $range,
+            'bucket'   => $bucket,
+            'plans'    => $plans,
+            'sports'   => $sports,
+        ],
+        'kpi' => [
+            'planned'       => $kpi['planned'],
+            'completed'     => $kpi['completed'],
+            'remaining'     => $remaining,
+            'missed'        => $state['missed'],
+            'success_rate'  => $success,
+            'success_scope' => [
+                'up_to'           => $today,
+                'trainings_count' => $state['upTo'],
+                'completed_count' => $state['upToDone'],
+            ],
+        ],
+        'timeline'  => $timeline,
+        'breakdown' => [
+            'group_by' => $groupBy,
+            'rows'     => $rows,
+            'total'    => [
+                'planned'      => $kpi['planned'],
+                'completed'    => $kpi['completed'],
+                'remaining'    => $remaining,
+                'success_rate' => $success,
+            ],
+        ],
+        // Fáze W: samostatné grafy rozpadu (sport + plán). Stejná data na jiné
+        // úrovni, aby šly kreslit oba grafy naráz; null = graf se nekreslí.
+        'breakdowns' => [
+            'plan'  => $facets['plan'] ?? null,
+            'sport' => $facets['sport'] ?? null,
+        ],
+        'empty' => $kpi['planned']['trainings_count'] === 0,
+    ];
+}
+
+/**
+ * Jeden průchod daty: KPI, řádky rozpadu (plán / sport / den), „po termínu“
+ * a počítadla úspěšnosti. Používá ho hlavní odpověď i rozpady pro grafy,
+ * aby se čísla počítala na jednom místě.
+ *
+ * @param array<int, array<string, mixed>> $plans
+ * @param array<int, array<string, mixed>> $trainings
+ * @param array<int, array<string, mixed>> $items
+ * @return array<string, mixed>
+ */
+function collect_rows(array $plans, array $trainings, array $items, string $today): array
+{
     $planNames = [];
 
     foreach ($plans as $plan) {
@@ -237,8 +317,6 @@ function aggregate_stats(
         }
     }
 
-    $remaining = diff_metrics($kpi['planned'], $kpi['completed']);
-
     // --- 3) „po termínu“ = co mělo být hotové do dneška a není ----------
     $missed = zero_metrics();
 
@@ -250,51 +328,50 @@ function aggregate_stats(
         sum_metrics($missed, diff_metrics($row['planned'], $row['completed']));
     }
 
-    // --- 4) časová osa (bucket podle délky rozsahu) --------------------
-    $range  = resolve_range($plans, $planId, $dayRows, $today);
-    $bucket = resolve_bucket($range['from'], $range['to']);
+    return [
+        'kpi'       => $kpi,
+        'planRows'  => $planRows,
+        'sportRows' => $sportRows,
+        'dayRows'   => $dayRows,
+        'missed'    => $missed,
+        'upTo'      => $upTo,
+        'upToDone'  => $upToDone,
+    ];
+}
 
-    $timeline = build_timeline($dayRows, $bucket);
-
-    // --- 5) rozpad pro tabulku ----------------------------------------
-    $rows = build_breakdown_rows($groupBy, $planRows, $sportRows, $dayRows);
+/**
+ * Rozpad pro samostatný graf (fáze W) – stejná data jako tabulka, jen jiná
+ * úroveň. `total` slouží jako součet pro osu Y a pro popisek grafu.
+ *
+ * @param array<int, array<string, mixed>> $plans
+ * @param array<int, array<string, mixed>> $trainings
+ * @param array<int, array<string, mixed>> $items
+ * @return array<string, mixed>
+ */
+function facet_breakdown(string $groupBy, array $plans, array $trainings, array $items, string $today): array
+{
+    $state     = collect_rows($plans, $trainings, $items, $today);
+    $planned   = $state['kpi']['planned'];
+    $completed = $state['kpi']['completed'];
 
     return [
-        'filters' => [
-            'plan_id'  => $planId,
-            'sport_id' => $sportId,
-            'group_by' => $groupBy,
-            'today'    => $today,
-            'range'    => $range,
-            'bucket'   => $bucket,
-            'plans'    => $plans,
-            'sports'   => $sports,
+        'group_by' => $groupBy,
+        'rows'     => build_breakdown_rows($groupBy, $state['planRows'], $state['sportRows'], $state['dayRows']),
+        'total'    => [
+            'planned'      => $planned,
+            'completed'    => $completed,
+            'remaining'    => diff_metrics($planned, $completed),
+            'success_rate' => success_rate($state['upTo'], $state['upToDone']),
         ],
-        'kpi' => [
-            'planned'       => $kpi['planned'],
-            'completed'     => $kpi['completed'],
-            'remaining'     => $remaining,
-            'missed'        => $missed,
-            'success_rate'  => $upTo > 0 ? round($upToDone / $upTo, 4) : null,
-            'success_scope' => [
-                'up_to'           => $today,
-                'trainings_count' => $upTo,
-                'completed_count' => $upToDone,
-            ],
-        ],
-        'timeline'  => $timeline,
-        'breakdown' => [
-            'group_by' => $groupBy,
-            'rows'     => $rows,
-            'total'    => [
-                'planned'      => $kpi['planned'],
-                'completed'    => $kpi['completed'],
-                'remaining'    => $remaining,
-                'success_rate' => $upTo > 0 ? round($upToDone / $upTo, 4) : null,
-            ],
-        ],
-        'empty' => $kpi['planned']['trainings_count'] === 0,
     ];
+}
+
+/**
+ * Úspěšnost jako podíl 0–1 (null = není z čeho počítat).
+ */
+function success_rate(int $upTo, int $upToDone): ?float
+{
+    return $upTo > 0 ? round($upToDone / $upTo, 4) : null;
 }
 
 /**
@@ -699,6 +776,47 @@ function fetch_sport_type(int $sportId): ?array
         'name' => (string) $row['name'],
         'icon' => $row['icon'] === null ? null : (string) $row['icon'],
     ];
+}
+
+/**
+ * Dvojice (tréninky, položky) pro daný scope s keší – hlavní odpověď a rozpady
+ * pro grafy často chtějí stejná data, takže se každý scope načte jen jednou.
+ *
+ * Filtr sportu zužuje i množinu tréninků – jinak by do počtů a úspěšnosti
+ * vstoupily i tréninky, které ten sport vůbec neobsahují. Trénink bez položek
+ * tím při sport filtru správně zmizí.
+ *
+ * @return array{0:array<int, array<string, mixed>>,1:array<int, array<string, mixed>>}
+ */
+function load_scope(int $userId, ?int $planId, ?int $sportId): array
+{
+    static $cache = [];
+
+    $key = $userId . ':' . ($planId ?? 0) . ':' . ($sportId ?? 0);
+
+    if (isset($cache[$key])) {
+        return $cache[$key];
+    }
+
+    $trainings = list_scope_trainings($userId, $planId);
+    $items     = list_scope_items($userId, $planId, $sportId);
+
+    if ($sportId !== null) {
+        $withSport = [];
+
+        foreach ($items as $item) {
+            $withSport[(int) $item['day_training_id']] = true;
+        }
+
+        $trainings = array_values(array_filter(
+            $trainings,
+            static fn (array $training): bool => isset($withSport[(int) $training['id']])
+        ));
+    }
+
+    $cache[$key] = [$trainings, $items];
+
+    return $cache[$key];
 }
 
 /**
