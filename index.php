@@ -70,7 +70,7 @@ if ($userName === '') {
 
         <!-- vlevo: značka (vzhled = text, klik = kalendář) -->
         <a class="navbar-brand d-flex align-items-center gap-2 mb-0" href="#/kalendar">
-            <span aria-hidden="true">🏋️</span>
+            <span aria-hidden="true"><img src="/favicons/favicon-32x32.png" /></span>
             <span class="d-none d-md-inline">Tréninkové plány</span>
         </a>
 
