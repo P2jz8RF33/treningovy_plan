@@ -47,11 +47,12 @@
  * stejně jako to dělají modaly.
  */
 const Calendar = {
-    MONTH_NAMES: [
-        'Leden', 'Únor', 'Březen', 'Duben', 'Květen', 'Červen',
-        'Červenec', 'Srpen', 'Září', 'Říjen', 'Listopad', 'Prosinec'
-    ],
-    WEEKDAYS: ['Po', 'Út', 'St', 'Čt', 'Pá', 'So', 'Ne'],
+    /**
+     * Názvy měsíců a dnů týdne – jediný zdroj je `Ui` (ui.js), aby se popisky
+     * kalendáře plánů a GPX kalendáře (fáze 1) nerozešly.
+     */
+    MONTH_NAMES: Ui.MONTH_NAMES,
+    WEEKDAYS: Ui.WEEKDAYS,
 
     /** Názvy dnů pro hlavičku agendy, index = weekdayIndex() (0 = pondělí). */
     DAY_NAMES: ['Pondělí', 'Úterý', 'Středa', 'Čtvrtek', 'Pátek', 'Sobota', 'Neděle'],
@@ -449,6 +450,10 @@ const Calendar = {
     /**
      * Karta jednoho měsíce: hlavička s názvem + grid 7 sloupců.
      * Buňky před/po rozsahu plánu jsou šedé a neklikatelné (disabled).
+     *
+     * Mřížku (hlavička Po–Ne, padding sousedních měsíců, dopočet lead/trail)
+     * staví sdílený helper `Ui.renderMonthGrid` – stejný používá GPX kalendář
+     * (fáze 1). Kalendář si do něj dodává vlastní buňky s tréninky a klikem.
      */
     buildMonth(year, month, from, to, todayIso) {
         const card = document.createElement('section');
@@ -467,33 +472,12 @@ const Calendar = {
         const body = document.createElement('div');
         body.className = 'card-body';
 
-        const grid = document.createElement('div');
-        grid.className = 'calendar-grid';
-
-        this.WEEKDAYS.forEach((label) => {
-            const cell = document.createElement('div');
-            cell.className = 'calendar-weekday';
-            cell.textContent = label;
-            grid.appendChild(cell);
+        const grid = Ui.renderMonthGrid(year, month, {
+            from: from,
+            to: to,
+            today: todayIso,
+            buildCell: (info) => this.buildDayCell(info.date, from, to, info.otherMonth, todayIso)
         });
-
-        const daysInMonth = new Date(year, month + 1, 0).getDate();
-        const lead = this.weekdayIndex(new Date(year, month, 1)); // 0 = pondělí
-        const trail = (7 - ((lead + daysInMonth) % 7)) % 7;
-
-        // dny z předchozího měsíce (mimo rozsah -> disabled)
-        for (let i = lead; i > 0; i--) {
-            grid.appendChild(this.buildDayCell(new Date(year, month, 1 - i), from, to, true, todayIso));
-        }
-
-        for (let day = 1; day <= daysInMonth; day++) {
-            grid.appendChild(this.buildDayCell(new Date(year, month, day), from, to, false, todayIso));
-        }
-
-        // dny z následujícího měsíce do konce týdne (mimo rozsah -> disabled)
-        for (let i = 1; i <= trail; i++) {
-            grid.appendChild(this.buildDayCell(new Date(year, month, daysInMonth + i), from, to, true, todayIso));
-        }
 
         body.appendChild(grid);
         card.append(header, body);
@@ -1321,14 +1305,14 @@ const Calendar = {
         this.renderAgenda();
     },
 
-    /** 0 = pondělí, 6 = neděle (getDay má 0 = neděle). */
+    /** 0 = pondělí, 6 = neděle (getDay má 0 = neděle) – viz Ui.weekdayIndex. */
     weekdayIndex(date) {
-        return (date.getDay() + 6) % 7;
+        return Ui.weekdayIndex(date);
     },
 
-    /** Date -> "YYYY-MM-DD" (lokálně, bez posunu časového pásma). */
+    /** Date -> "YYYY-MM-DD" (lokálně, bez posunu časového pásma) – viz Ui.isoDate. */
     iso(date) {
-        return date.getFullYear() + '-' + this.pad(date.getMonth() + 1) + '-' + this.pad(date.getDate());
+        return Ui.isoDate(date);
     },
 
     /** "2026-10-01" -> Date (lokálně); neplatné -> null. */

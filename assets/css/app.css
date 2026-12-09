@@ -1128,6 +1128,135 @@ button.calendar-day:not(:disabled):hover {
     }
 }
 
+/* ---------- GPX data (fáze 1): prázdná měsíční mřížka ---------- */
+/*
+ * Mřížku staví sdílený generátor Ui.renderMonthGrid, takže používá stejné
+ * třídy jako kalendář plánů (.calendar-grid / .calendar-weekday / .calendar-day).
+ * Buňky bez dat ale nemají tréninky, takže nepotřebují výšku 110px – stačí
+ * číslo dne na středu (viz .calendar-day.is-static níže).
+ */
+
+/* navigace ◀ [Měsíc YYYY] ▶ v hlavičce karty */
+.gpx-calendar-nav {
+    display: flex;
+    align-items: center;
+    gap: .5rem;
+}
+
+.gpx-month-label {
+    min-width: 9rem;
+    font-size: .9rem;
+    font-weight: 600;
+    text-align: center;
+}
+
+/* buňka dne bez dat: jen číslo, neklikatelná */
+.calendar-day.is-static {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 3rem;
+    padding: .25rem;
+    cursor: default;
+}
+
+/* prázdný stav pod mřížkou */
+.gpx-calendar-empty {
+    margin-top: .75rem;
+    margin-bottom: 0;
+    font-size: .85rem;
+    color: #6c757d;
+    text-align: center;
+}
+
+/* na mobilu menší písmo i padding, aby se 7 sloupců vešlo bez scrollu */
+@media (max-width: 575.98px) {
+    .gpx-month-label {
+        min-width: 7rem;
+        font-size: .82rem;
+    }
+
+    .calendar-day.is-static {
+        min-height: 2.25rem;
+        padding: .1rem;
+        font-size: .75rem;
+    }
+
+    .calendar-day.is-static .calendar-day-num {
+        font-size: .75rem;
+    }
+}
+
+/* ---------- modal nové aktivity (fáze 2): formulář + dropzone overlay ---------- */
+
+/* .modal-body je positioning kontext pro overlay (position: absolute; inset: 0) */
+#addActivityModal .modal-body {
+    position: relative;
+}
+
+/* overlay přes celé tělo modalu – viditelný jen se třídou .dragging-over */
+.activity-drop-overlay {
+    position: absolute;
+    inset: 0;
+    z-index: 5;
+    display: none;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: .5rem;
+    font-size: 1.05rem;
+    font-weight: 600;
+    color: #0d6efd;
+    text-align: center;
+    background: rgba(255, 255, 255, .9);
+    border: 2px dashed #0d6efd;
+    border-radius: .5rem;
+    /* overlay nesmí krást drag eventy – ty řeší .modal-content */
+    pointer-events: none;
+}
+
+.activity-drop-overlay .bi {
+    font-size: 2rem;
+    line-height: 1;
+}
+
+.modal-body.dragging-over .activity-drop-overlay {
+    display: flex;
+}
+
+/* povinná pole: červená hvězdička u labelu */
+.req-star {
+    color: #dc3545;
+    font-weight: 700;
+}
+
+/* sekce „Zdroj dat“ pod formulářem */
+.activity-source {
+    padding: .75rem 1rem;
+    background: #f8f9fa;
+    border: 2px dashed #ced4da;
+    border-radius: .5rem;
+}
+
+.activity-source .bi-file-earmark-arrow-up {
+    color: #6c757d;
+}
+
+/* na mobilu menší overlay i dropzone popisek (modal je fullscreen) */
+@media (max-width: 767.98px) {
+    .activity-drop-overlay {
+        font-size: .95rem;
+    }
+
+    .activity-drop-overlay .bi {
+        font-size: 1.6rem;
+    }
+
+    .activity-source {
+        padding: .6rem .75rem;
+    }
+}
+
 /* ---------- statistiky (fáze 22) ---------- */
 
 /* breadcrumb filtru – vypadá jako odkaz, ale drží se nad kartami */

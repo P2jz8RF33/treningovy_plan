@@ -1,6 +1,6 @@
 /**
  * App – start aplikace, hash router a navbar s plány.
- * Routy: #/kalendar (default), #/treninky, #/stats
+ * Routy: #/kalendar (default), #/treninky, #/stats, #/gpx_data
  *
  * Navbar (fáze 18) je rozdělený na tři zóny: vlevo značka, uprostřed výběr
  * aktuálního plánu, vpravo tři dropdowny (Akce plánu / Zobrazení / Uživatel)
@@ -23,12 +23,17 @@
  * Kalendář: App.refreshCalendar() překreslí views/calendar.js pro currentPlanId
  * a k tomu agendu dne (fáze 16). Volá se po výběru plánu, po smazání, při
  * každém vstupu na #/kalendar a po každé změně z modalu dne (níže).
+ *
+ * Nová aktivita („GPX data“, fáze 2): tlačítko „+ Přidat“ v navbaru
+ * (#btnAddActivity) otevírá modal #addActivityModal – formulář + dropzone
+ * (assets/js/modals/activity.js). Ukládání ani parsování GPX zatím neběží.
  */
 const App = {
     routes: {
         '#/kalendar': 'view-calendar',
         '#/treninky': 'view-library',
-        '#/stats': 'view-stats'
+        '#/stats': 'view-stats',
+        '#/gpx_data': 'view-gpx-data'
     },
 
     defaultRoute: '#/kalendar',
@@ -41,7 +46,8 @@ const App = {
     viewMeta: {
         '#/kalendar': { label: 'Tréninkové plány', icon: 'bi-calendar3' },
         '#/treninky': { label: 'Knihovna', icon: 'bi-collection' },
-        '#/stats': { label: 'Statistiky', icon: 'bi-bar-chart-line' }
+        '#/stats': { label: 'Statistiky', icon: 'bi-bar-chart-line' },
+        '#/gpx_data': { label: 'GPX data', icon: 'bi-activity' }
     },
 
     /** Plány do navbaru – tak, jak je vrací API (od nejnovějšího). */
@@ -121,6 +127,11 @@ const App = {
             Stats.activate();
         }
 
+        // GPX data (fáze 1): prázdná měsíční mřížka, vždy od aktuálního měsíce
+        if (hash === '#/gpx_data' && typeof GpxCalendar !== 'undefined') {
+            GpxCalendar.init();
+        }
+
         return hash;
     },
 
@@ -133,6 +144,7 @@ const App = {
         }
 
         this.els = {
+            addActivityBtn: document.getElementById('btnAddActivity'),
             newPlanQuickBtn: document.getElementById('btnNewPlanQuick'),
             newPlanBtn: document.getElementById('btnNewPlan'),
             planToggle: document.getElementById('planDropdownBtn'),
@@ -144,6 +156,15 @@ const App = {
             sportsBtn: document.getElementById('btnEditSports'),
             logoutBtn: document.getElementById('btnLogout')
         };
+
+        // „+ Přidat“ v navbaru otevírá modal nové aktivity (GPX data, fáze 2)
+        if (this.els.addActivityBtn) {
+            this.els.addActivityBtn.addEventListener('click', () => {
+                if (typeof ActivityModal !== 'undefined') {
+                    ActivityModal.open();
+                }
+            });
+        }
 
         // „+“ v navbaru i položka „Akce → Nový plán“ otevírají stejný modal
         if (this.els.newPlanQuickBtn) {

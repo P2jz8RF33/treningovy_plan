@@ -1,6 +1,13 @@
 /**
- * Ui – UI helpery (toasty, potvrzovací modal, loading overlay, formátování).
+ * Ui – UI helpery (toasty, potvrzovací modal, loading overlay, formátování)
+ * a sdílený generátor měsíční mřížky (`renderMonthGrid`).
  * Všechny texty se vkládají přes textContent, takže se nemusí escapovat.
+ *
+ * Mřížka měsíce (fáze 1 „GPX data“): `Ui.renderMonthGrid(year, month, options)`
+ * vznikla extrakcí z `Calendar.buildMonth`, takže kalendář plánů i GPX kalendář
+ * staví stejnou hlavičku Po–Ne, stejný padding sousedních měsíců i stejné
+ * dopočítání `lead/trail`. Buňky dodává volitelný `options.buildCell`, default
+ * je neklikatelná buňka s číslem dne (`.calendar-day.is-static`).
  */
 const Ui = {
     /**
@@ -271,5 +278,152 @@ const Ui = {
         });
 
         return text + ' km';
+    },
+
+    /* ---------------- měsíční mřížka (kalendář) ---------------- */
+
+    /**
+     * Názvy měsíců (index = getMonth()). Zdroj pro kalendář plánů i GPX data –
+     * `Calendar` i `GpxCalendar` je berou odsud, aby se popisky nerozešly.
+     */
+    MONTH_NAMES: [
+        'Leden', 'Únor', 'Březen', 'Duben', 'Květen', 'Červen',
+        'Červenec', 'Srpen', 'Září', 'Říjen', 'Listopad', 'Prosinec'
+    ],
+
+    /** Hlavička mřížky – týden začíná pondělkem (česká konvence). */
+    WEEKDAYS: ['Po', 'Út', 'St', 'Čt', 'Pá', 'So', 'Ne'],
+
+    /** 0 = pondělí, 6 = neděle (getDay má 0 = neděle). */
+    weekdayIndex(date) {
+        return (date.getDay() + 6) % 7;
+    },
+
+    /** Date -> "YYYY-MM-DD" (lokálně, bez posunu časového pásma). */
+    isoDate(date) {
+        const pad = (n) => String(n).padStart(2, '0');
+
+        return date.getFullYear() + '-' + pad(date.getMonth() + 1) + '-' + pad(date.getDate());
+    },
+
+    /**
+     * Buňky jednoho měsíce jako čistá data (žádný DOM): dny měsíce + padding
+     * ze sousedních měsíců do plných týdnů (týden začíná pondělím).
+     *
+     * @param {number} year
+     * @param {number} month 0 = leden
+     * @param {{from?: Date, to?: Date}} [options] rozsah, mimo který je buňka „mimo“
+     * @returns {Array<{date: Date, iso: string, otherMonth: boolean, inRange: boolean}>}
+     */
+    monthCells(year, month, options) {
+        const opts = options || {};
+        const from = (opts.from instanceof Date) ? opts.from : null;
+        const to = (opts.to instanceof Date) ? opts.to : null;
+
+        const daysInMonth = new Date(year, month + 1, 0).getDate();
+        const lead = this.weekdayIndex(new Date(year, month, 1));
+        const trail = (7 - ((lead + daysInMonth) % 7)) % 7;
+        const cells = [];
+
+        const push = (date, otherMonth) => {
+            cells.push({
+                date: date,
+                iso: this.isoDate(date),
+                otherMonth: !!otherMonth,
+                inRange: !otherMonth && (!from || date >= from) && (!to || date <= to)
+            });
+        };
+
+        // dny z předchozího měsíce (doplnění do plného týdne)
+        for (let i = lead; i > 0; i--) {
+            push(new Date(year, month, 1 - i), true);
+        }
+
+        for (let day = 1; day <= daysInMonth; day++) {
+            push(new Date(year, month, day), false);
+        }
+
+        // dny z následujícího měsíce do konce týdne
+        for (let i = 1; i <= trail; i++) {
+            push(new Date(year, month, daysInMonth + i), true);
+        }
+
+        return cells;
+    },
+
+    /**
+     * Mřížka měsíce: hlavička Po–Ne + buňky v týdnech.
+     *
+     * Sdílený generátor (fáze 1 „GPX data“): kalendář plánů si dodává vlastní
+     * buňky přes `options.buildCell` (stav dne, ikony tréninků, klik), GPX
+     * kalendář nechá výchozí neklikatelnou buňku s číslem dne. Výpočet
+     * `lead/trail` i padding sousedních měsíců je tak na jednom místě.
+     *
+     * @param {number} year
+     * @param {number} month 0 = leden
+     * @param {{
+     *   from?: Date, to?: Date, today?: string, gridClass?: string,
+     *   weekdays?: string[],
+     *   buildCell?: function({date: Date, iso: string, otherMonth: boolean, inRange: boolean}): (HTMLElement|null)
+     * }} [options] `today` = dnešní datum YYYY-MM-DD (zvýrazní se v defaultní buňce)
+     * @returns {HTMLElement} `div.calendar-grid`
+     */
+    renderMonthGrid(year, month, options) {
+        const opts = options || {};
+        const grid = document.createElement('div');
+        grid.className = opts.gridClass || 'calendar-grid';
+
+        (Array.isArray(opts.weekdays) ? opts.weekdays : this.WEEKDAYS).forEach((label) => {
+            const cell = document.createElement('div');
+            cell.className = 'calendar-weekday';
+            cell.textContent = label;
+            grid.appendChild(cell);
+        });
+
+        const buildCell = (typeof opts.buildCell === 'function')
+            ? opts.buildCell
+            : (info) => this.buildStaticDayCell(info, opts.today);
+
+        this.monthCells(year, month, opts).forEach((info) => {
+            const cell = buildCell(info);
+
+            if (cell) {
+                grid.appendChild(cell);
+            }
+        });
+
+        return grid;
+    },
+
+    /**
+     * Výchozí buňka dne bez dat (GPX kalendář): jen číslo dne.
+     * Dnešek dostane `is-today` + aria-current="date" jako v kalendáři plánů.
+     *
+     * @param {{date: Date, iso: string, otherMonth: boolean}} info
+     * @param {string} [todayIso] dnešní datum YYYY-MM-DD
+     */
+    buildStaticDayCell(info, todayIso) {
+        const cell = document.createElement('div');
+        cell.className = 'calendar-day is-static';
+        cell.setAttribute('data-date', info.iso);
+        cell.title = this.fmtDate(info.iso);
+
+        if (info.otherMonth) {
+            cell.classList.add('is-other-month');
+        }
+
+        if (todayIso && info.iso === String(todayIso)) {
+            cell.classList.add('is-today');
+            cell.setAttribute('aria-current', 'date');
+            cell.title = 'Dnes – ' + cell.title;
+        }
+
+        const number = document.createElement('span');
+        number.className = 'calendar-day-num';
+        number.textContent = String(info.date.getDate());
+
+        cell.appendChild(number);
+
+        return cell;
     }
 };

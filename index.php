@@ -101,6 +101,15 @@ if ($userName === '') {
 
             <ul class="navbar-nav flex-row flex-wrap align-items-center gap-1" id="mainMenu">
 
+                <!-- rychlá akce: nová aktivita (fáze 2) – otevírá modal #addActivityModal;
+                     na mobilu jen ikona, text „Přidat“ se schová -->
+                <li class="nav-item">
+                    <button type="button" id="btnAddActivity"
+                            class="btn btn-sm btn-primary px-2" title="Přidat aktivitu">
+                        <i class="bi bi-plus-lg"></i><span class="d-none d-sm-inline ms-1">Přidat</span>
+                    </button>
+                </li>
+
                 <!-- rychlá akce: nový plán na jeden klik (stejný handler jako v Akcích) -->
                 <li class="nav-item">
                     <button type="button" id="btnNewPlanQuick"
@@ -175,6 +184,11 @@ if ($userName === '') {
                         <li>
                             <a class="dropdown-item" href="#/stats" data-route="#/stats">
                                 <i class="bi bi-bar-chart-line"></i>Statistiky
+                            </a>
+                        </li>
+                        <li>
+                            <a class="dropdown-item" href="#/gpx_data" data-route="#/gpx_data">
+                                <i class="bi bi-activity"></i>GPX data
                             </a>
                         </li>
                     </ul>
@@ -275,6 +289,41 @@ if ($userName === '') {
 
     <!-- statistiky (fáze 22) – KPI karty, grafy, rozpad; plní views/stats.js -->
     <div id="view-stats" style="display:none"></div>
+
+    <!--
+        GPX data (fáze 1) – jen kostra: měsíční mřížka s navigací ◀ ▶ a prázdný
+        stav. Statický markup drží index.php, mřížku plní views/gpx_calendar.js
+        přes sdílený generátor Ui.renderMonthGrid (stejný jako kalendář plánů).
+    -->
+    <div id="view-gpx-data" style="display:none">
+        <div class="row g-3">
+            <div class="col-12">
+                <div class="card">
+                    <div class="card-header py-2 d-flex align-items-center justify-content-between gap-2">
+                        <span class="small fw-semibold">GPX data</span>
+                        <div class="gpx-calendar-nav">
+                            <button type="button" id="gpxPrevMonth" class="btn btn-sm btn-light"
+                                    title="Předchozí měsíc" aria-label="Předchozí měsíc">
+                                <i class="bi bi-chevron-left"></i>
+                            </button>
+                            <span class="gpx-month-label" id="gpxCalendarTitle" aria-live="polite">—</span>
+                            <button type="button" id="gpxNextMonth" class="btn btn-sm btn-light"
+                                    title="Další měsíc" aria-label="Další měsíc">
+                                <i class="bi bi-chevron-right"></i>
+                            </button>
+                        </div>
+                    </div>
+                    <div class="card-body">
+                        <!-- mřížku (hlavička Po–Ne + buňky) vykresluje GpxCalendar.render() -->
+                        <div id="gpxCalendarGrid"></div>
+                        <p class="gpx-calendar-empty" id="gpxCalendarEmpty" data-role="gpx-empty">
+                            Zatím žádná data. Nahraj aktivitu tlačítkem + Přidat.
+                        </p>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
 </main>
 
 <!-- modal dne (fáze 13) – markup drží index.php, plní ho assets/js/modals/day.js -->
@@ -390,6 +439,192 @@ if ($userName === '') {
     </div>
 </div>
 
+<!--
+    modal nové aktivity (fáze 2) – markup drží index.php, logiku (otevření,
+    reset, dropzone overlay) má assets/js/modals/activity.js. Formulář je zatím
+    jen vizuální: parsování souboru i ukládání přijdou v dalších fázích, proto
+    „Uložit“ modal jen zavře s hláškou.
+-->
+<div class="modal fade" id="addActivityModal" tabindex="-1" aria-labelledby="addActivityModalTitle" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered modal-lg modal-dialog-scrollable modal-fullscreen-md-down">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title" id="addActivityModalTitle">Nová aktivita</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Zavřít"></button>
+            </div>
+
+            <!-- .modal-body je zároveň plocha pro drag&drop (overlay níže) -->
+            <div class="modal-body" id="addActivityBody">
+                <!-- overlay: zobrazí ho třída .dragging-over na .modal-body -->
+                <div class="activity-drop-overlay" aria-hidden="true">
+                    <i class="bi bi-file-earmark-arrow-up"></i>
+                    <span>Přetáhni sem GPX/TCX</span>
+                </div>
+
+                <!-- banner zdroje dat – prázdný, plní se až ve fázi 4 -->
+                <div id="activitySourceBanner" class="alert alert-info d-none" role="status" style="display:none"></div>
+
+                <form id="addActivityForm" novalidate>
+                    <!-- povinné údaje -->
+                    <div class="row g-3">
+                        <div class="col-12 col-md-4">
+                            <label class="form-label" for="actDate">Datum <span class="req-star">*</span></label>
+                            <input type="date" class="form-control" id="actDate" name="date" required>
+                        </div>
+                        <div class="col-12 col-md-4">
+                            <label class="form-label" for="actSport">Sport <span class="req-star">*</span></label>
+                            <select class="form-select" id="actSport" name="sport_type_id" required>
+                                <option value="">— vyber sport —</option>
+                            </select>
+                        </div>
+                        <div class="col-12 col-md-4">
+                            <label class="form-label" for="actDuration">Čas <span class="req-star">*</span></label>
+                            <input type="text" class="form-control" id="actDuration" name="duration"
+                                   placeholder="hh:mm:ss" autocomplete="off" required>
+                        </div>
+
+                        <!-- důležité údaje -->
+                        <div class="col-12 col-md-4">
+                            <label class="form-label" for="actDistance">Vzdálenost</label>
+                            <div class="input-group">
+                                <input type="number" class="form-control" id="actDistance" name="distance"
+                                       min="0" step="1" placeholder="–">
+                                <span class="input-group-text">m</span>
+                            </div>
+                        </div>
+                        <div class="col-12 col-md-4">
+                            <label class="form-label" for="actAvgHr">Průměrné HR</label>
+                            <div class="input-group">
+                                <input type="number" class="form-control" id="actAvgHr" name="avg_hr"
+                                       min="0" max="300" step="1" placeholder="–">
+                                <span class="input-group-text">bpm</span>
+                            </div>
+                        </div>
+                        <div class="col-12 col-md-4">
+                            <label class="form-label" for="actMaxHr">Max HR</label>
+                            <div class="input-group">
+                                <input type="number" class="form-control" id="actMaxHr" name="max_hr"
+                                       min="0" max="300" step="1" placeholder="–">
+                                <span class="input-group-text">bpm</span>
+                            </div>
+                        </div>
+                    </div>
+
+                    <p class="form-text mt-2 mb-2"><span class="req-star">*</span> povinný údaj</p>
+
+                    <!-- collapsible „Více údajů“ (bootstrap collapse, data API) -->
+                    <button type="button"
+                            class="btn btn-sm btn-light w-100 d-flex align-items-center justify-content-between"
+                            id="activityMoreBtn" data-bs-toggle="collapse" data-bs-target="#activityMoreFields"
+                            aria-expanded="false" aria-controls="activityMoreFields">
+                        <span><i class="bi bi-sliders"></i> Více údajů</span>
+                        <i class="bi bi-chevron-down" id="activityMoreIcon"></i>
+                    </button>
+
+                    <div class="collapse" id="activityMoreFields">
+                        <div class="row g-3 mt-1">
+                            <div class="col-12 col-md-6">
+                                <label class="form-label" for="actStartedAt">Začátek</label>
+                                <input type="datetime-local" class="form-control" id="actStartedAt" name="started_at">
+                            </div>
+                            <div class="col-12 col-md-6">
+                                <label class="form-label" for="actMovingTime">Aktivní čas</label>
+                                <input type="text" class="form-control" id="actMovingTime" name="moving_time"
+                                       placeholder="hh:mm:ss" autocomplete="off">
+                            </div>
+                            <div class="col-12 col-md-6">
+                                <label class="form-label" for="actCalories">Kalorie</label>
+                                <div class="input-group">
+                                    <input type="number" class="form-control" id="actCalories" name="calories"
+                                           min="0" step="1" placeholder="–">
+                                    <span class="input-group-text">kcal</span>
+                                </div>
+                            </div>
+                            <div class="col-12 col-md-6">
+                                <label class="form-label" for="actCadence">Kadence</label>
+                                <div class="input-group">
+                                    <input type="number" class="form-control" id="actCadence" name="cadence"
+                                           min="0" max="300" step="1" placeholder="–">
+                                    <span class="input-group-text">ot/min</span>
+                                </div>
+                            </div>
+                            <div class="col-12 col-md-6">
+                                <label class="form-label" for="actElevGain">Převýšení +</label>
+                                <div class="input-group">
+                                    <input type="number" class="form-control" id="actElevGain" name="elevation_gain"
+                                           min="0" step="1" placeholder="–">
+                                    <span class="input-group-text">m</span>
+                                </div>
+                            </div>
+                            <div class="col-12 col-md-6">
+                                <label class="form-label" for="actElevLoss">Převýšení −</label>
+                                <div class="input-group">
+                                    <input type="number" class="form-control" id="actElevLoss" name="elevation_loss"
+                                           min="0" step="1" placeholder="–">
+                                    <span class="input-group-text">m</span>
+                                </div>
+                            </div>
+                            <div class="col-12 col-md-6">
+                                <label class="form-label" for="actAvgSpeed">Průměrná rychlost</label>
+                                <div class="input-group">
+                                    <input type="number" class="form-control" id="actAvgSpeed" name="avg_speed"
+                                           min="0" step="0.1" placeholder="–">
+                                    <span class="input-group-text">km/h</span>
+                                </div>
+                            </div>
+                            <div class="col-12 col-md-6">
+                                <label class="form-label" for="actMaxSpeed">Max rychlost</label>
+                                <div class="input-group">
+                                    <input type="number" class="form-control" id="actMaxSpeed" name="max_speed"
+                                           min="0" step="0.1" placeholder="–">
+                                    <span class="input-group-text">km/h</span>
+                                </div>
+                            </div>
+                            <div class="col-12 col-md-6">
+                                <label class="form-label" for="actAvgPower">Průměrný výkon</label>
+                                <div class="input-group">
+                                    <input type="number" class="form-control" id="actAvgPower" name="avg_power"
+                                           min="0" step="1" placeholder="–">
+                                    <span class="input-group-text">W</span>
+                                </div>
+                            </div>
+                            <div class="col-12 col-md-6">
+                                <label class="form-label" for="actMaxPower">Max výkon</label>
+                                <div class="input-group">
+                                    <input type="number" class="form-control" id="actMaxPower" name="max_power"
+                                           min="0" step="1" placeholder="–">
+                                    <span class="input-group-text">W</span>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </form>
+
+                <!-- zdroj dat: dropzone info + výběr souboru (parsování až fáze 4) -->
+                <div class="activity-source mt-3">
+                    <div class="d-flex align-items-center gap-2 mb-1">
+                        <i class="bi bi-file-earmark-arrow-up"></i>
+                        <span class="small fw-semibold">Zdroj dat</span>
+                    </div>
+                    <p class="small text-muted mb-2">Přetáhni sem GPX/TCX, nebo vyplň formulář ručně.</p>
+                    <div class="d-flex flex-wrap align-items-center gap-2">
+                        <button type="button" class="btn btn-sm btn-outline-primary" id="activityPickFileBtn">
+                            <i class="bi bi-folder2-open"></i> Vybrat soubor
+                        </button>
+                        <span class="small text-muted text-truncate" id="activityFileName">žádný soubor</span>
+                    </div>
+                    <input type="file" id="activityFileInput" class="d-none" accept=".gpx,.tcx">
+                </div>
+            </div>
+
+            <div class="modal-footer">
+                <button type="button" class="btn btn-light" data-bs-dismiss="modal">Zrušit</button>
+                <button type="button" class="btn btn-primary" id="activitySaveBtn">Uložit</button>
+            </div>
+        </div>
+    </div>
+</div>
+
 <div id="toastContainer"></div>
 
 <script>
@@ -405,6 +640,7 @@ if ($userName === '') {
 <script src="<?= $asset('/assets/js/views/calendar.js') ?>"></script>
 <script src="<?= $asset('/assets/js/views/library.js') ?>"></script>
 <script src="<?= $asset('/assets/js/views/stats.js') ?>"></script>
+<script src="<?= $asset('/assets/js/views/gpx_calendar.js') ?>"></script>
 <script src="<?= $asset('/assets/js/modals/unit.js') ?>"></script>
 <script src="<?= $asset('/assets/js/modals/sport.js') ?>"></script>
 <script src="<?= $asset('/assets/js/modals/training.js') ?>"></script>
@@ -412,6 +648,7 @@ if ($userName === '') {
 <script src="<?= $asset('/assets/js/modals/day.js') ?>"></script>
 <script src="<?= $asset('/assets/js/modals/series.js') ?>"></script>
 <script src="<?= $asset('/assets/js/modals/copy_plan.js') ?>"></script>
+<script src="<?= $asset('/assets/js/modals/activity.js') ?>"></script>
 <script src="<?= $asset('/assets/js/app.js') ?>"></script>
 </body>
 </html>
