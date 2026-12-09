@@ -38,6 +38,11 @@ CREATE TABLE IF NOT EXISTS gpx_activities (
     max_speed_mps     DECIMAL(7,3) DEFAULT NULL,
     avg_hr            SMALLINT DEFAULT NULL,
     max_hr            SMALLINT DEFAULT NULL,
+    hr1_s             INT DEFAULT NULL,              -- čas v zóně Z1 v sekundách
+    hr2_s             INT DEFAULT NULL,              -- meze a názvy zón: config.php → HR_ZONES
+    hr3_s             INT DEFAULT NULL,              -- (NULL = aktivita bez HR dat)
+    hr4_s             INT DEFAULT NULL,
+    hr5_s             INT DEFAULT NULL,
     avg_cadence       SMALLINT DEFAULT NULL,         -- kroky/min nebo záběry/min podle sportu
     calories          INT DEFAULT NULL,
     steps             INT DEFAULT NULL,              -- kroky (běh/chůze) i záběry (plavání/veslování)
@@ -55,8 +60,18 @@ CREATE TABLE IF NOT EXISTS gpx_activities (
     KEY idx_gpx_activities_sport (sport_type_id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
+-- Doplnění sloupců do už existující tabulky (starší databáze).
+-- Na nové instalaci (tabulka výše je vytvořená) se nic neděje – sloupce už jsou.
+-- ALTER TABLE gpx_activities
+--     ADD COLUMN hr1_s INT DEFAULT NULL AFTER max_hr,
+--     ADD COLUMN hr2_s INT DEFAULT NULL AFTER hr1_s,
+--     ADD COLUMN hr3_s INT DEFAULT NULL AFTER hr2_s,
+--     ADD COLUMN hr4_s INT DEFAULT NULL AFTER hr3_s,
+--     ADD COLUMN hr5_s INT DEFAULT NULL AFTER hr4_s;
+
 -- Kontrola po spuštění
-SELECT id, user_id, activity_date, sport_type_id, duration_s, distance_m, avg_cadence
+SELECT id, user_id, activity_date, sport_type_id, duration_s, distance_m, avg_cadence,
+       hr1_s, hr2_s, hr3_s, hr4_s, hr5_s
   FROM gpx_activities
  ORDER BY activity_date DESC
  LIMIT 20;

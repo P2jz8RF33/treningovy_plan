@@ -30,8 +30,27 @@ define('BASE_URL', '');
 define('MAX_UPLOAD_SIZE', 10 * 1024 * 1024);
 
 // ------------------------------------------------------------------
-// Sportovní metriky
+// Sportovní metriky – tepové zóny
 // ------------------------------------------------------------------
-// Maximální tepová frekvence pro výpočet HR zón v ActivityParseru
-// (fáze 3 – natvrdo; časem se přesune do uživatelského nastavení)
-define('HR_MAX', 180);
+// Maximální tepová frekvence. Je to jen orientační údaj o uživateli
+// (ukládá se do raw_analysis_json jako hr_max_set) – meze zón se
+// nastavují níže v HR_ZONES, ne procenty z tohoto čísla.
+define('HR_MAX', 170);
+
+// Meze HR zón v bpm – VŠECHNO NA JEDNOM MÍSTĚ.
+//
+// Každá zóna má jen horní mez `to`; dolní mez se bere z předchozí zóny.
+// `to` je mez OTEVŘENÁ (hodnota už patří do další zóny):
+//   Z1 do 101 bpm | Z2 102–118 | Z3 119–135 | Z4 136–152 | Z5 153 a výš
+//
+// První zóna je otevřená dolů (cokoli pod 102 bpm = zahřátí), poslední
+// nahoru (cokoli nad 153 bpm = maximum). Meze musí růst, poslední zóna
+// má `to` = null. Tabulku čte ActivityParser (výpočet zón) i formulář
+// „Nová aktivita“ (popisky polí), takže se zóny mění jen tady.
+const HR_ZONES = [
+    ['key' => 'z1', 'name' => 'zahřátí',   'to' => 102],    // do 101 bpm
+    ['key' => 'z2', 'name' => 'lehká',     'to' => 119],    // 102–118 bpm
+    ['key' => 'z3', 'name' => 'aerobní',   'to' => 136],    // 119–135 bpm
+    ['key' => 'z4', 'name' => 'prahová',   'to' => 153],    // 136–152 bpm
+    ['key' => 'z5', 'name' => 'maximální', 'to' => null],   // 153 bpm a výš
+];

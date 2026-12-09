@@ -18,6 +18,10 @@
  * Kadence (avg_cadence) je jeden obecný údaj – podle sportu znamená
  * kroky/min (běh, chůze) nebo záběry/min (plavání, veslování); API
  * proto žádnou jednotku nevyžaduje ani neukládá.
+ *
+ * Časy v HR zónách (hr1_s…hr5_s) jsou sekundy; meze zón, se kterými se
+ * počítají, drží config.php → HR_ZONES. Součet zón nesmí přetéct
+ * duration_s (tolerance 5 s na zaokrouhlení) – hlídá to validace.
  */
 
 declare(strict_types=1);
@@ -30,6 +34,7 @@ const ACTIVITY_COLUMNS = 'a.id, a.activity_date, a.started_at, a.ended_at, a.act
                           a.duration_s, a.moving_time_s, a.stopped_time_s, a.distance_m,
                           a.avg_speed_mps, a.max_speed_mps,
                           a.avg_hr, a.max_hr, a.avg_cadence,
+                          a.hr1_s, a.hr2_s, a.hr3_s, a.hr4_s, a.hr5_s,
                           a.calories, a.steps,
                           a.elevation_gain_m, a.elevation_loss_m,
                           a.avg_power_w, a.max_power_w,
@@ -103,6 +108,7 @@ switch ($method) {
                  sport_type_id, sport_raw, sport_hint,
                  duration_s, moving_time_s, stopped_time_s, distance_m,
                  avg_speed_mps, max_speed_mps, avg_hr, max_hr, avg_cadence,
+                 hr1_s, hr2_s, hr3_s, hr4_s, hr5_s,
                  calories, steps, elevation_gain_m, elevation_loss_m,
                  avg_power_w, max_power_w, analysis_version, raw_analysis_json,
                  is_deleted, created_at, updated_at)
@@ -111,6 +117,7 @@ switch ($method) {
                  :sport, :sport_raw, :sport_hint,
                  :duration, :moving, :stopped, :distance,
                  :avg_speed, :max_speed, :avg_hr, :max_hr, :cadence,
+                 :hr1, :hr2, :hr3, :hr4, :hr5,
                  :calories, :steps, :gain, :loss,
                  :avg_power, :max_power, :analysis_version, :raw_json,
                  0, NOW(), NOW())'
@@ -151,6 +158,11 @@ switch ($method) {
                     max_speed_mps     = :max_speed,
                     avg_hr            = :avg_hr,
                     max_hr            = :max_hr,
+                    hr1_s             = :hr1,
+                    hr2_s             = :hr2,
+                    hr3_s             = :hr3,
+                    hr4_s             = :hr4,
+                    hr5_s             = :hr5,
                     avg_cadence       = :cadence,
                     calories          = :calories,
                     steps             = :steps,
@@ -229,6 +241,11 @@ function map_activity(array $row, bool $withRaw = false): array
         'max_speed_mps'    => float_or_null($row['max_speed_mps']),
         'avg_hr'           => int_or_null($row['avg_hr']),
         'max_hr'           => int_or_null($row['max_hr']),
+        'hr1_s'            => int_or_null($row['hr1_s']),
+        'hr2_s'            => int_or_null($row['hr2_s']),
+        'hr3_s'            => int_or_null($row['hr3_s']),
+        'hr4_s'            => int_or_null($row['hr4_s']),
+        'hr5_s'            => int_or_null($row['hr5_s']),
         'avg_cadence'      => int_or_null($row['avg_cadence']),
         'calories'         => int_or_null($row['calories']),
         'steps'            => int_or_null($row['steps']),
@@ -589,6 +606,21 @@ function validate_activity_input(array $input): array
         json_err('Max HR nemůže být menší než průměrné HR.', 400);
     }
 
+    // Časy v HR zónách (stejné meze jako v config.php → HR_ZONES).
+    // Součet nesmí přetéct celkový čas – tolerance 5 s na zaokrouhlení.
+    $zoneTimes = [];
+    $zoneSum   = 0;
+
+    foreach ([1, 2, 3, 4, 5] as $zoneIndex) {
+        $zoneKey              = 'hr' . $zoneIndex . '_s';
+        $zoneTimes[$zoneKey]  = opt_int($input, $zoneKey, 'Čas v HR zóně ' . $zoneIndex, 0, 604800);
+        $zoneSum             += (int) $zoneTimes[$zoneKey];
+    }
+
+    if ($zoneSum > $duration + 5) {
+        json_err('Součet časů v HR zónách je větší než celkový čas aktivity.', 400);
+    }
+
     $avgPower = opt_int($input, 'avg_power_w', 'Průměrný výkon', 0, 3000);
     $maxPower = opt_int($input, 'max_power_w', 'Max výkon', 0, 3000);
 
@@ -627,6 +659,11 @@ function validate_activity_input(array $input): array
         'max_speed_mps'     => $maxSpeed,
         'avg_hr'            => $avgHr,
         'max_hr'            => $maxHr,
+        'hr1_s'             => $zoneTimes['hr1_s'],
+        'hr2_s'             => $zoneTimes['hr2_s'],
+        'hr3_s'             => $zoneTimes['hr3_s'],
+        'hr4_s'             => $zoneTimes['hr4_s'],
+        'hr5_s'             => $zoneTimes['hr5_s'],
         'avg_cadence'       => opt_int($input, 'avg_cadence', 'Kadence', 0, 300),
         'calories'          => opt_int($input, 'calories', 'Kalorie', 0, 30000),
         'steps'             => opt_int($input, 'steps', 'Kroky', 0, 300000),
@@ -664,6 +701,11 @@ function activity_params(array $data, int $userId): array
         'max_speed'        => $data['max_speed_mps'],
         'avg_hr'           => $data['avg_hr'],
         'max_hr'           => $data['max_hr'],
+        'hr1'              => $data['hr1_s'],
+        'hr2'              => $data['hr2_s'],
+        'hr3'              => $data['hr3_s'],
+        'hr4'              => $data['hr4_s'],
+        'hr5'              => $data['hr5_s'],
         'cadence'          => $data['avg_cadence'],
         'calories'         => $data['calories'],
         'steps'            => $data['steps'],

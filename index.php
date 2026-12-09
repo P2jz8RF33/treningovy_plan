@@ -8,6 +8,8 @@ declare(strict_types=1);
 
 require_once __DIR__ . '/config/config.php';
 require_once __DIR__ . '/lib/app.php';
+// Meze HR zón pro popisky ve formuláři – stejný zdroj jako parser (config.php)
+require_once __DIR__ . '/lib/ActivityParser.php';
 
 // Ochrana SPA: bez přihlášení nemá smysl posílat HTML aplikace (a hash routy
 // jako #/kalendar by jinak byly dostupné komukoli z přímého odkazu).
@@ -35,6 +37,33 @@ $userName = trim((string) ($_SESSION['username'] ?? ''));
 if ($userName === '') {
     $userName = 'Uživatel';
 }
+
+// HR zóny do formuláře „Nová aktivita“: meze i názvy jsou v config.php
+// (HR_ZONES), takže popisek políček ukazuje přesně pásma, se kterými počítá
+// parser. `to` je mez mimo (do 101 bpm = Z1), proto se v popisku odečítá 1.
+$hrBands = ActivityParser::hr_zone_bands();
+
+$hrZoneLabel = static function (array $band, int $index): string {
+    $label = 'Z' . ($index + 1);
+
+    if ($band['name'] !== '') {
+        $label .= ' – ' . $band['name'];
+    }
+
+    if ($band['from'] === null && $band['to'] !== null) {
+        return $label . ' (do ' . ($band['to'] - 1) . ' bpm)';
+    }
+
+    if ($band['from'] !== null && $band['to'] === null) {
+        return $label . ' (' . $band['from'] . ' bpm a výš)';
+    }
+
+    if ($band['from'] === null || $band['to'] === null) {
+        return $label;
+    }
+
+    return $label . ' (' . $band['from'] . '–' . ($band['to'] - 1) . ' bpm)';
+};
 ?>
 <!DOCTYPE html>
 <html lang="cs">
@@ -629,6 +658,28 @@ if ($userName === '') {
                                            min="0" step="1" placeholder="–">
                                     <span class="input-group-text">W</span>
                                 </div>
+                            </div>
+                        </div>
+
+                        <!-- HR zóny – časy v jednotlivých pásmech. Meze a názvy
+                             jsou v config.php (HR_ZONES), parser je používá
+                             stejné, takže popisek = skutečné pásmo. -->
+                        <div class="mt-3">
+                            <div class="d-flex flex-wrap align-items-center gap-2 mb-2">
+                                <i class="bi bi-heart-pulse"></i>
+                                <span class="small fw-semibold">Zóny srdečního tepu</span>
+                                <span class="small text-muted">– časy se dopočítají ze souboru (body nebo kola)</span>
+                            </div>
+                            <div class="row g-3">
+                                <?php foreach ($hrBands as $bandIndex => $hrBand): ?>
+                                    <div class="col-6 col-md-4">
+                                        <label class="form-label" for="actHr<?= $bandIndex + 1 ?>">
+                                            <?= htmlspecialchars($hrZoneLabel($hrBand, $bandIndex), ENT_QUOTES, 'UTF-8') ?>
+                                        </label>
+                                        <input type="text" class="form-control" id="actHr<?= $bandIndex + 1 ?>"
+                                               name="hr<?= $bandIndex + 1 ?>_s" placeholder="hh:mm:ss" autocomplete="off">
+                                    </div>
+                                <?php endforeach; ?>
                             </div>
                         </div>
                     </div>

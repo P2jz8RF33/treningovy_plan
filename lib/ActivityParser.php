@@ -17,6 +17,11 @@
  *   moving_time_s      čas v pohybu z trackpointů (int|null, NULL = nelze spočítat)
  *   distance_m         vzdálenost (int|null)
  *   avg_hr, max_hr     tepy (int|null)
+ *   hr1_s … hr5_s      časy v HR zónách v sekundách (int|null, null = bez HR dat);
+ *                      meze zón jsou v config.php → HR_ZONES
+ *   hr_zones_source    'points' (z trackpointů), 'laps' (odhad z průměru kol)
+ *                      nebo null (žádná HR data)
+ *   hr_zones_bands     meze zón použité pro výpočet (pro popisky v UI)
  *   calories           kcal (int|null)
  *   avg_cadence        kadence (int|null)
  *   max_cadence        maximální kadence (int|null)
@@ -36,7 +41,8 @@
  * Chybějící data = NULL + hláška ve warnings. RuntimeException padá jen když
  * soubor nejde přečíst, není to platné XML nebo to není TCX/GPX.
  *
- * Používá se konstanta HR_MAX z config.php (nemusí být definovaná – pak 180).
+ * Tepové zóny se nastavují v config.php (HR_ZONES – meze v bpm, HR_MAX).
+ * Když tam HR_ZONES není, spočítají se z HR_MAX procenty (60/70/80/90 %).
  */
 
 declare(strict_types=1);
@@ -64,6 +70,18 @@ final class ActivityParser
     /** Z kratších úseků maximální rychlost nepočítáme (šum GPS). */
     private const MAX_SPEED_MIN_DT_S = 3;
 
+    /**
+     * Meze zón v % maxima – používají se jen jako náhrada, když v config.php
+     * není HR_ZONES (60 % = začátek Z2, 90 % = začátek Z5).
+     */
+    private const HR_ZONE_PERCENT_BOUNDS = [60, 70, 80, 90];
+
+    /** Názvy zón pro popisky, když je config.php neuvádí. */
+    private const HR_ZONE_DEFAULT_NAMES = ['zahřátí', 'lehká', 'aerobní', 'prahová', 'maximální'];
+
+    /** Cache mezí zón podle maxima (počítá se pro každý bod). */
+    private static array $bandsCache = [];
+
     /** Kolik bajtů ze začátku souboru stačí na detekci formátu. */
     private const DETECT_BYTES = 8192;
 
@@ -71,7 +89,7 @@ final class ActivityParser
     private const MIN_DISTANCE_M = 1.0;
 
     /** Verze struktury raw_analysis_json (pro pozdější zpracování). */
-    public const ANALYSIS_VERSION = 1;
+    public const ANALYSIS_VERSION = 2;
 
     /** Sporty, u kterých nemá cenu věřit názvu a zkusí se odhad z dat. */
     private const VAGUE_SPORTS = ['other', 'unknown', 'workout', 'training', 'activity'];
@@ -1304,9 +1322,22 @@ final class ActivityParser
         $splits = $stats['splits'];
         $laps   = is_array($draft['laps'] ?? null) ? $draft['laps'] : [];
 
+        // Odkud zóny jsou: z trackpointů (přesné), nebo z agregátů kol (odhad)
+        $zonesSource = $zones === null ? null : 'points';
+
         // Trackpointy bez vzdálenosti (bazén, trenažér) → splity aspoň z kol
         if ($splits === [] && $laps !== []) {
             $splits = self::splits_from_laps($laps);
+        }
+
+        // Bez HR v bodech (trenažér, bazén) → zóny aspoň z průměrného HR kol
+        if ($zones === null && $laps !== []) {
+            $zones = self::zones_from_laps($laps, $hrMax);
+
+            if ($zones !== null) {
+                $zonesSource = 'laps';
+                $warnings[]  = 'Zóny dopočítány z průměrného HR kol (odhad).';
+            }
         }
 
         if ($zones === null && $points !== []) {
@@ -1382,6 +1413,8 @@ final class ActivityParser
                     'temperature' => $stats['avg_temperature_c'] !== null,
                 ],
                 'hr_zones'          => $zones,
+                'hr_zones_source'   => $zonesSource,
+                'hr_zones_bands'    => self::hr_zone_bands($hrMax),
                 'splits'            => $splits,
                 'laps'              => $laps,
             ];
@@ -1402,6 +1435,14 @@ final class ActivityParser
             'distance_m'         => $distanceInt,
             'avg_hr'             => $avgHr,
             'max_hr'             => $maxHr,
+            // Časy v zónách jako ploché sloupce pro formulář/DB (null = bez HR)
+            'hr1_s'              => $zones['z1'] ?? null,
+            'hr2_s'              => $zones['z2'] ?? null,
+            'hr3_s'              => $zones['z3'] ?? null,
+            'hr4_s'              => $zones['z4'] ?? null,
+            'hr5_s'              => $zones['z5'] ?? null,
+            'hr_zones_source'    => $zonesSource,
+            'hr_zones_bands'     => self::hr_zone_bands($hrMax),
             'calories'           => $draft['calories'] ?? null,
             'avg_cadence'        => $cadence,
             'max_cadence'        => $maxCad,
@@ -1713,38 +1754,191 @@ final class ActivityParser
     }
 
     /**
-     * HR zóna podle % maxima (spec 6). Mimo 50–100 % vrací null
-     * (takové hodnoty se do zón vůbec nezapočítávají).
+     * Meze HR zón v bpm – pro výpočet i pro popisky ve formuláři.
+     *
+     * Zdroj je HR_ZONES v config.php (jediné místo, kde se zóny nastavují).
+     * Když tam není (nebo je rozbitá), spočítají se procenty z maxima
+     * (60/70/80/90 %) – stejná pásma jako dřív.
+     *
+     * @param int|null $hrMax jiné maximum, než je v config.php (testy, override)
+     * @return array<int, array{key: string, name: string, from: ?int, to: ?int}>
+     *         `from` = dolní mez VČETNĚ (null = otevřená dolů),
+     *         `to`   = horní mez MIMO (null = otevřená nahoru)
+     */
+    public static function hr_zone_bands(?int $hrMax = null): array
+    {
+        $max = ($hrMax === null || $hrMax <= 0) ? self::hr_max() : $hrMax;
+
+        if (isset(self::$bandsCache[$max])) {
+            return self::$bandsCache[$max];
+        }
+
+        $configured = self::hr_zone_config();
+        $names      = self::HR_ZONE_DEFAULT_NAMES;
+        $tops       = [];
+
+        if ($configured !== null) {
+            $tops  = $configured['tops'];
+            $names = $configured['names'];
+            $base  = self::hr_max();
+
+            // Jiné maximum (testy, volba hr_max) → meze se přepočítají poměrem,
+            // aby pásma zůstala stejná jako v configu při HR_MAX.
+            if ($base > 0 && $base !== $max) {
+                $tops = array_map(
+                    static fn (?int $value): ?int => $value === null
+                        ? null
+                        : (int) round($value * $max / $base),
+                    $tops
+                );
+            }
+        } else {
+            foreach (self::HR_ZONE_PERCENT_BOUNDS as $percent) {
+                $tops[] = (int) round($max * $percent / 100);
+            }
+
+            $tops[] = null;   // poslední zóna je otevřená nahoru
+        }
+
+        $bands = [];
+        $from  = null;
+
+        foreach ($tops as $index => $to) {
+            $bands[] = [
+                'key'  => 'z' . ($index + 1),
+                'name' => $names[$index] ?? (self::HR_ZONE_DEFAULT_NAMES[$index] ?? ''),
+                'from' => $from,
+                'to'   => $to,
+            ];
+
+            $from = $to;
+        }
+
+        self::$bandsCache[$max] = $bands;
+
+        return $bands;
+    }
+
+    /**
+     * Načte a zkontroluje HR_ZONES z config.php.
+     *
+     * @return array{tops: array<int, ?int>, names: array<int, string>}|null
+     *         null = config zóny nemá nebo jsou rozbité (pak se počítá procenty)
+     */
+    private static function hr_zone_config(): ?array
+    {
+        if (!defined('HR_ZONES') || !is_array(HR_ZONES) || count(HR_ZONES) !== 5) {
+            return null;
+        }
+
+        $zones = array_values(HR_ZONES);
+        $last  = count($zones) - 1;
+        $tops  = [];
+        $names = [];
+        $prev  = -1;
+
+        foreach ($zones as $index => $zone) {
+            if (!is_array($zone)) {
+                return null;
+            }
+
+            $name = (isset($zone['name']) && is_scalar($zone['name']))
+                ? trim((string) $zone['name'])
+                : '';
+
+            $to = $zone['to'] ?? null;
+
+            if ($to === null) {
+                // otevřenou horní mez smí mít jen poslední zóna
+                if ($index !== $last) {
+                    return null;
+                }
+            } else {
+                $to = (int) $to;
+
+                // meze musí růst, jinak je tabulka v configu špatně
+                if ($to <= $prev) {
+                    return null;
+                }
+
+                $prev = $to;
+            }
+
+            $tops[]  = $to;
+            $names[] = $name !== '' ? $name : (self::HR_ZONE_DEFAULT_NAMES[$index] ?? '');
+        }
+
+        return ['tops' => $tops, 'names' => $names];
+    }
+
+    /**
+     * HR zóna podle mezí z config.php (HR_ZONES).
+     *
+     * Zóny jsou otevřené: cokoli pod první mezí je Z1 (zahřátí), cokoli nad
+     * poslední mezí je Z5 (maximum) – žádná hodnota se nezahazuje. Chybějící
+     * HR (null nebo 0 z rozbitého čidla) zónu nemá.
      */
     private static function zone_for_hr(?int $hr, int $hrMax): ?string
     {
-        if ($hr === null || $hrMax <= 0) {
+        if ($hr === null || $hr <= 0) {
             return null;
         }
 
-        $percent = $hr / $hrMax * 100;
+        $bands = self::hr_zone_bands($hrMax);
 
-        if ($percent < 50 || $percent > 100) {
+        foreach ($bands as $band) {
+            if ($band['to'] === null || $hr < $band['to']) {
+                return $band['key'];
+            }
+        }
+
+        return $bands[count($bands) - 1]['key'];
+    }
+
+    /**
+     * Zóny z agregátů kol – pro soubory bez trackpointů (trenažér, bazén).
+     *
+     * Celý čas kola se započítá do zóny podle průměrného HR kola. Skutečné
+     * rozložení neznáme, je to tedy odhad – volající to dá do hlášek a do
+     * raw JSON jako hr_zones_source = 'laps'.
+     *
+     * @param array<int, array<string, mixed>> $laps
+     * @return array<string, int>|null null = žádné kolo nemá čas ani HR
+     */
+    private static function zones_from_laps(array $laps, int $hrMax): ?array
+    {
+        $seconds = [];
+        $known   = false;
+
+        foreach ($laps as $lap) {
+            $time = (int) ($lap['time_s'] ?? 0);
+            $hr   = $lap['avg_hr'] ?? null;
+
+            if ($time <= 0 || $hr === null) {
+                continue;
+            }
+
+            $zone = self::zone_for_hr((int) $hr, $hrMax);
+
+            if ($zone === null) {
+                continue;
+            }
+
+            $seconds[$zone] = ($seconds[$zone] ?? 0) + $time;
+            $known          = true;
+        }
+
+        if (!$known) {
             return null;
         }
 
-        if ($percent < 60) {
-            return 'z1';
+        $zones = [];
+
+        foreach (self::hr_zone_bands($hrMax) as $band) {
+            $zones[$band['key']] = $seconds[$band['key']] ?? 0;
         }
 
-        if ($percent < 70) {
-            return 'z2';
-        }
-
-        if ($percent < 80) {
-            return 'z3';
-        }
-
-        if ($percent < 90) {
-            return 'z4';
-        }
-
-        return 'z5';
+        return $zones;
     }
 
     /**

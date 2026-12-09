@@ -14,6 +14,7 @@
 
 declare(strict_types=1);
 
+require_once __DIR__ . '/../config/config.php';   // HR_MAX + HR_ZONES (meze zón)
 require_once __DIR__ . '/../lib/ActivityParser.php';
 
 $dir      = __DIR__ . '/real_gpx_data';

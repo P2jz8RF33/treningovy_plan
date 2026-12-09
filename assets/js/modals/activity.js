@@ -60,6 +60,11 @@ const ActivityModal = {
         distance_m: 'actDistance',
         avg_hr: 'actAvgHr',
         max_hr: 'actMaxHr',
+        hr1_s: 'actHr1',
+        hr2_s: 'actHr2',
+        hr3_s: 'actHr3',
+        hr4_s: 'actHr4',
+        hr5_s: 'actHr5',
         avg_cadence: 'actCadence',
         calories: 'actCalories',
         elevation_gain_m: 'actElevGain',
@@ -69,6 +74,12 @@ const ActivityModal = {
         avg_power_w: 'actAvgPower',
         max_power_w: 'actMaxPower'
     },
+    /**
+     * Pole zadaná jako čas „hh:mm:ss“ (do API jdou v sekundách).
+     * Časy HR zón (hr1_s…hr5_s) jsou taky časy, jen se nepočítají do
+     * pohybu – proto jsou v seznamu stejně jako duration/moving.
+     */
+    timeFields: ['duration_s', 'moving_time_s', 'hr1_s', 'hr2_s', 'hr3_s', 'hr4_s', 'hr5_s'],
     /** Cache prvků modalu (plní init). */
     els: {},
 
@@ -599,6 +610,21 @@ const ActivityModal = {
         this.setField('actAvgPower', d.avg_power_w);
         this.setField('actMaxPower', d.max_power_w);
 
+        // Časy v HR zónách – parser posílá ploché hr1_s…hr5_s v sekundách.
+        // 0 s = v zóně nebyl čas (ukáže se 00:00:00), null = aktivita bez HR.
+        Object.keys(this.formFields)
+            .filter((key) => key.indexOf('hr') === 0)
+            .forEach((key) => {
+                const raw = d[key];
+                const seconds = Number(raw);
+                const empty = raw === null || raw === undefined || !isFinite(seconds);
+
+                this.setField(
+                    this.formFields[key],
+                    empty ? null : (this.formatDuration(seconds) || '00:00:00')
+                );
+            });
+
         this.parsed = d;
     },
 
@@ -746,7 +772,7 @@ const ActivityModal = {
                 return;
             }
 
-            if (key === 'duration_s' || key === 'moving_time_s') {
+            if (this.timeFields.indexOf(key) !== -1) {
                 data[key] = Ui.parseTimeInput(raw).value;
                 return;
             }
@@ -809,6 +835,29 @@ const ActivityModal = {
 
         if (data.avg_hr !== null && data.max_hr !== null && data.max_hr < data.avg_hr) {
             return { message: 'Max HR nemůže být menší než průměrné HR.', field: 'actMaxHr' };
+        }
+
+        // HR zóny: každá musí být platný čas a součet nesmí přetéct celkový čas
+        let zoneTotal = 0;
+
+        for (const key of this.timeFields.filter((k) => k.indexOf('hr') === 0)) {
+            const zone = Ui.parseTimeInput(this.fieldValue(this.formFields[key]));
+
+            if (!zone.ok) {
+                return {
+                    message: 'Časy v HR zónách musí být ve formátu hh:mm nebo hh:mm:ss.',
+                    field: this.formFields[key]
+                };
+            }
+
+            zoneTotal += zone.value;
+        }
+
+        if (zoneTotal > duration.value + 5) {
+            return {
+                message: 'Součet časů v HR zónách je větší než celkový čas aktivity.',
+                field: 'actHr1'
+            };
         }
 
         if (data.avg_power_w !== null && data.max_power_w !== null && data.max_power_w < data.avg_power_w) {

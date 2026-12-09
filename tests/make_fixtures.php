@@ -231,7 +231,35 @@ file_put_contents($dir . '/run-hr.gpx', $run);
 echo "run-hr.gpx\n";
 
 // =====================================================================
-// 7) chybové soubory
+// 7) hr-clamp.tcx – meze HR zón (HR_ZONES 102/119/136/153) a clamp
+//    HR bodu platí pro čas od předchozího bodu: 101 → Z1, 102 → Z2,
+//    153 → Z5, 152 → Z4, 175 (nad poslední mezí) → Z5
+// =====================================================================
+$clampTs   = strtotime('2026-06-08T06:00:00Z');
+$clampHr   = [80, 101, 102, 153, 152, 175];
+$clampPts  = '';
+$clampDist = 0.0;
+
+foreach ($clampHr as $i => $clampValue) {
+    $clampDist += 100;
+    $clampPts  .= tcx_point($clampTs, $i * 10, $clampDist, 50.0800 + $i * 0.0009, 14.4300, 200, $clampValue, 80);
+}
+
+$clampLap = "      <Lap StartTime=\"" . iso($clampTs) . "\">\n"
+    . "        <TotalTimeSeconds>50</TotalTimeSeconds>\n"
+    . "        <DistanceMeters>600</DistanceMeters>\n"
+    . "        <AverageHeartRateBpm><Value>120</Value></AverageHeartRateBpm>\n"
+    . "        <MaximumHeartRateBpm><Value>175</Value></MaximumHeartRateBpm>\n"
+    . "        <Track>\n"
+    . $clampPts
+    . "        </Track>\n"
+    . "      </Lap>\n";
+
+file_put_contents($dir . '/hr-clamp.tcx', tcx_doc('Biking', $clampTs, $clampLap));
+echo "hr-clamp.tcx\n";
+
+// =====================================================================
+// 8) chybové soubory
 // =====================================================================
 file_put_contents($dir . '/notxml.tcx', "Tohle rozhodne neni XML, jen text prejmenovany na .tcx\n");
 file_put_contents($dir . '/broken-xml.tcx', "<?xml version=\"1.0\"?>\n<TrainingCenterDatabase><Activities>\n");
@@ -240,7 +268,7 @@ file_put_contents($dir . '/unknown.xml', "<?xml version=\"1.0\"?>\n<kml><Documen
 echo "notxml.tcx, broken-xml.tcx, unknown.xml\n";
 
 // =====================================================================
-// 8) power.tcx – výkon v extensions (Garmin ns3:Watts)
+// 9) power.tcx – výkon v extensions (Garmin ns3:Watts)
 // =====================================================================
 $powerXml = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n"
     . "<TrainingCenterDatabase xmlns=\"http://www.garmin.com/xmlschemas/TrainingCenterDatabase/v2\"\n"

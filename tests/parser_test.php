@@ -7,11 +7,12 @@
  *
  * Fixtury v tests/fixtures vygeneroval tests/make_fixtures.php (jsou to malé
  * soubory simulující data z hodinek – TCX cyklistika, treadmill, multisport,
- * GPX bez HR i s HR v extensions a tři rozbité soubory).
+ * GPX bez HR i s HR v extensions, meze HR zón a tři rozbité soubory).
  */
 
 declare(strict_types=1);
 
+require_once __DIR__ . '/../config/config.php';   // HR_MAX + HR_ZONES (meze zón)
 require_once __DIR__ . '/../lib/ActivityParser.php';
 
 $fixtures = __DIR__ . '/fixtures';
@@ -116,6 +117,23 @@ $zones = $tcx['raw_analysis_json']['hr_zones'] ?? null;
 check('hr_zones má 5 zón', is_array($zones) && count($zones) === 5);
 check('součet zón ≈ duration_s', abs(zone_sum($zones) - 865) <= 5, 'součet = ' . zone_sum($zones));
 
+// meze zón se čtou z config.php (HR_ZONES) – jedno místo pro nastavení
+$bands = ActivityParser::hr_zone_bands();
+check_same('meze zón z config.php (102/119/136/153)', [102, 119, 136, 153], array_slice(array_column($bands, 'to'), 0, 4));
+check_same(
+    'názvy zón z config.php',
+    ['zahřátí', 'lehká', 'aerobní', 'prahová', 'maximální'],
+    array_column($bands, 'name')
+);
+check_same('ANALYSIS_VERSION (nová struktura se zónami)', 2, $tcx['raw_analysis_json']['version'] ?? null);
+check_same('zdroj zón = trackpointy', 'points', $tcx['raw_analysis_json']['hr_zones_source'] ?? null);
+check('zóny Z4/Z5 prázdné (HR 90–134)', ($zones['z4'] ?? -1) === 0 && ($zones['z5'] ?? -1) === 0, json_encode($zones));
+check(
+    'ploché hr1_s…hr5_s = zóny z raw JSON',
+    [$tcx['hr1_s'], $tcx['hr2_s'], $tcx['hr3_s'], $tcx['hr4_s'], $tcx['hr5_s']] === array_values((array) $zones),
+    json_encode([$tcx['hr1_s'], $tcx['hr2_s'], $tcx['hr3_s'], $tcx['hr4_s'], $tcx['hr5_s']])
+);
+
 $splits = $tcx['raw_analysis_json']['splits'] ?? [];
 check_same('počet splitů', 5, count($splits));
 check_same('split[0] km', 1, $splits[0]['km'] ?? null);
@@ -130,13 +148,22 @@ check(
 check_between('poslední split ≈ 865 s', 855, 866, $splits[4]['time_s'] ?? null);
 check('split má avg_hr', is_int($splits[0]['avg_hr'] ?? null) && $splits[0]['avg_hr'] > 0);
 
-// jiná max. TF = jiné zóny (test konfigurovatelného hr_max)
-$tcxHigh = ActivityParser::parse($fixtures . '/cycling.tcx', ['sport_map' => $map, 'hr_max' => 200]);
+// jiná max. TF = stejná pásma přepočítaná poměrem (test volby hr_max)
+$tcxHigh   = ActivityParser::parse($fixtures . '/cycling.tcx', ['sport_map' => $map, 'hr_max' => 200]);
 $highZones = $tcxHigh['raw_analysis_json']['hr_zones'] ?? null;
-check('hr_max 200 → žádná zóna Z4/Z5', ($highZones['z4'] ?? -1) === 0 && ($highZones['z5'] ?? -1) === 0);
+check_same(
+    'hr_max 200 → meze zón 120/140/160/180',
+    [120, 140, 160, 180],
+    array_slice(array_column(ActivityParser::hr_zone_bands(200), 'to'), 0, 4)
+);
 check(
-    'hr_max 200 → součet zón > 0 a <= 865 (nízké HR mimo zóny)',
-    zone_sum($highZones) > 0 && zone_sum($highZones) <= 865,
+    'hr_max 200 → žádná zóna Z3–Z5',
+    ($highZones['z3'] ?? -1) === 0 && ($highZones['z4'] ?? -1) === 0 && ($highZones['z5'] ?? -1) === 0,
+    json_encode($highZones)
+);
+check(
+    'hr_max 200 → součet zón = 865 (i nízké HR patří do Z1)',
+    abs(zone_sum($highZones) - 865) <= 2,
     'součet = ' . zone_sum($highZones)
 );
 
@@ -158,9 +185,21 @@ check_same('calories', 400, $tread['calories']);
 check_same('avg_cadence (z Lap)', 84, $tread['avg_cadence']);
 check_same('started_at (06:15 UTC → 08:15 Praha)', '2026-06-02 08:15:00', $tread['started_at']->format('Y-m-d H:i:s'));
 check_same(
-    'raw_analysis_json: bez trackpointů nejsou zóny',
-    null,
-    $tread['raw_analysis_json']['hr_zones'] ?? null
+    'raw_analysis_json: zóny z průměrného HR kol (avg 140 → Z4 1800 s)',
+    1800,
+    $tread['raw_analysis_json']['hr_zones']['z4'] ?? null
+);
+check_same('raw_analysis_json: zdroj zón = laps', 'laps', $tread['raw_analysis_json']['hr_zones_source'] ?? null);
+check_same('hr1_s…hr5_s: Z4 = 1800 s', 1800, $tread['hr4_s']);
+check_same(
+    'hr1_s…hr5_s: ostatní zóny 0',
+    [0, 0, 0, 0],
+    [$tread['hr1_s'], $tread['hr2_s'], $tread['hr3_s'], $tread['hr5_s']]
+);
+check(
+    'warning o odhadu zón z kol',
+    in_array('Zóny dopočítány z průměrného HR kol (odhad).', $tread['warnings'], true),
+    implode(' | ', $tread['warnings'])
 );
 check(
     'raw_analysis_json: splits z kol (5 km bez trackpointů)',
@@ -206,6 +245,7 @@ check_between('distance_m ≈ 2,5 km (haversine)', 2300, 2800, $walk['distance_m
 check_same('avg_hr (v GPX není)', null, $walk['avg_hr']);
 check_same('max_hr (v GPX není)', null, $walk['max_hr']);
 check_same('hr_zones = null', null, $walk['raw_analysis_json']['hr_zones'] ?? null);
+check_same('hr1_s…hr5_s = null (bez HR dat)', null, $walk['hr1_s']);
 check_same('počet splitů (2 celé km)', 2, count($walk['raw_analysis_json']['splits'] ?? []));
 check('elevation_gain_m > 0', is_int($walk['elevation_gain_m']) && $walk['elevation_gain_m'] > 0);
 check(
@@ -232,6 +272,12 @@ check_between('avg_cadence z gpxtpx:cad', 81, 83, $run['avg_cadence']);
 $runZones = $run['raw_analysis_json']['hr_zones'] ?? null;
 check('hr_zones nejsou null', is_array($runZones));
 check('součet zón ≈ 190 s', abs(zone_sum($runZones) - 190) <= 5, 'součet = ' . zone_sum($runZones));
+check(
+    'HR 130–150 → jen Z3 (119–135) a Z4 (136–152)',
+    ($runZones['z1'] ?? -1) === 0 && ($runZones['z2'] ?? -1) === 0 && ($runZones['z5'] ?? -1) === 0
+        && ($runZones['z4'] ?? 0) > ($runZones['z3'] ?? 0),
+    json_encode($runZones)
+);
 check_same('počet splitů (1 celý km)', 1, count($run['raw_analysis_json']['splits'] ?? []));
 check('splity mají avg_hr z extensions', is_int($run['raw_analysis_json']['splits'][0]['avg_hr'] ?? null));
 
@@ -247,7 +293,29 @@ check_same('max_power_w (ns3:Watts)', 250, $power['max_power_w']);
 check_same('distance_m', 200, $power['distance_m']);
 check_same('moving_time_s', 20, $power['moving_time_s']);
 
-echo "\n=== 8) Chybové stavy ===\n";
+echo "\n=== 8) HR zóny: meze a clamp (hr-clamp.tcx) ===\n";
+
+$clamp      = ActivityParser::parse($fixtures . '/hr-clamp.tcx', ['sport_map' => $map]);
+$clampZones = $clamp['raw_analysis_json']['hr_zones'] ?? null;
+
+check_same('duration_s (5 × 10 s)', 50, $clamp['duration_s']);
+check_same(
+    'meze: 101 → Z1, 102 → Z2, 152 → Z4, 153 i 175 → Z5',
+    ['z1' => 10, 'z2' => 10, 'z3' => 0, 'z4' => 10, 'z5' => 20],
+    $clampZones
+);
+check_same(
+    'ploché hr1_s…hr5_s ze stejných dat',
+    [10, 10, 0, 10, 20],
+    [$clamp['hr1_s'], $clamp['hr2_s'], $clamp['hr3_s'], $clamp['hr4_s'], $clamp['hr5_s']]
+);
+check(
+    'součet zón = 50 s (nic se nezahazuje)',
+    zone_sum($clampZones) === 50,
+    'součet = ' . zone_sum($clampZones)
+);
+
+echo "\n=== 9) Chybové stavy ===\n";
 
 check_throws('neexistující soubor', static fn (): array => ActivityParser::parse($fixtures . '/neexistuje.tcx'));
 check_throws(
@@ -266,7 +334,7 @@ check_throws(
     'Neznámý formát souboru'
 );
 
-echo "\n=== 9) Detekce formátu a mapování sportů ===\n";
+echo "\n=== 10) Detekce formátu a mapování sportů ===\n";
 
 check_same('detect_format TCX', 'tcx', ActivityParser::detect_format($fixtures . '/cycling.tcx'));
 check_same('detect_format GPX', 'gpx', ActivityParser::detect_format($fixtures . '/walk.gpx'));
@@ -291,7 +359,7 @@ if ($dbMap === []) {
         . implode(', ', array_slice(array_keys($dbMap), 0, 5));
 }
 
-echo "\n=== 10) Reálná data (tests/real_gpx_data) ===\n";
+echo "\n=== 11) Reálná data (tests/real_gpx_data) ===\n";
 
 // stejné aliasy jako v DB (test nesmí záviset na DB)
 $realMap = [
@@ -467,7 +535,9 @@ if (!is_dir($realDir)) {
         check_same('JSON: data_presence.hr', true, $json['data_presence']['hr'] ?? null);
         check_same('JSON: data_presence.position', true, $json['data_presence']['position'] ?? null);
         check_same('JSON: data_presence.distance', true, $json['data_presence']['distance'] ?? null);
-        check_same('JSON: hr_max_set', 180, $json['hr_max_set'] ?? null);
+        check_same('JSON: hr_max_set (HR_MAX z config.php)', HR_MAX, $json['hr_max_set'] ?? null);
+        check('JSON: hr_zones_bands odpovídá configu', is_array($json['hr_zones_bands'] ?? null)
+            && array_slice(array_column($json['hr_zones_bands'], 'to'), 0, 4) === array_slice(array_column(ActivityParser::hr_zone_bands(), 'to'), 0, 4));
     }
 
     $notes[] = 'reálná data: ' . count($folders) . ' složek (beh, chuze, kardio, plavani, rotoped, veslování unitr)';
