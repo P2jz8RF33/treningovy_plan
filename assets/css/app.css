@@ -1169,6 +1169,162 @@ button.calendar-day:not(:disabled):hover {
     text-align: center;
 }
 
+/* ---------- GPX data (fáze 6): aktivity v buňkách ---------- */
+/*
+ * Buňka s aktivitami vypadá jako buňka tréninkového kalendáře (stejný border,
+ * radius, padding), jen bez barev splnění – GPX data žádný stav plnění nemají.
+ * Aby mřížka neposkakovala podle toho, které dny aktivity mají, drží všechny
+ * buňky GPX kalendáře stejnou minimální výšku.
+ */
+#gpxCalendarGrid .calendar-day {
+    min-height: 4.5rem;
+    padding: .3rem .35rem;
+}
+
+.gpx-day {
+    display: flex;
+    flex-direction: column;
+    gap: .2rem;
+    background-color: #fff;
+}
+
+/* den s aktivitami je klikací (otevře seznam aktivit dne) */
+.gpx-day.has-activities {
+    cursor: pointer;
+    transition: border-color .12s ease, box-shadow .12s ease;
+}
+
+.gpx-day.has-activities:hover {
+    border-color: #0d6efd;
+    box-shadow: 0 .125rem .5rem rgba(13, 110, 253, .15);
+}
+
+.gpx-day.has-activities:focus-visible {
+    outline: 2px solid var(--bs-primary, #0d6efd);
+    outline-offset: 1px;
+}
+
+/* řádek aktivity: ikona sportu + vzdálenost/čas */
+.gpx-day-body {
+    gap: .12rem;
+    min-height: 0;
+    overflow: hidden;
+}
+
+.gpx-activity {
+    display: flex;
+    align-items: center;
+    gap: .2rem;
+    width: 100%;
+    padding: .05rem .25rem;
+    font-family: inherit;
+    font-size: .68rem;
+    line-height: 1.2;
+    color: #495057;
+    text-align: left;
+    background-color: #f1f3f5;
+    border: 1px solid #e9ecef;
+    border-radius: .35rem;
+    cursor: pointer;
+}
+
+.gpx-activity:hover,
+.gpx-activity:focus-visible {
+    background-color: #e2e6ea;
+    border-color: #ced4da;
+}
+
+.gpx-activity .bi {
+    flex-shrink: 0;
+    font-size: .65rem;
+    color: #6c757d;
+}
+
+.gpx-activity-text {
+    min-width: 0;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+}
+
+/* „+N“ – zbytek aktivit dne (otevře seznam dne) */
+.gpx-day-more {
+    align-self: flex-start;
+    padding: 0 .2rem;
+    font-family: inherit;
+    font-size: .66rem;
+    font-weight: 600;
+    line-height: 1.2;
+    color: #6c757d;
+    background: none;
+    border: 0;
+    cursor: pointer;
+}
+
+.gpx-day-more:hover,
+.gpx-day-more:focus-visible {
+    color: #0d6efd;
+    text-decoration: underline;
+}
+
+/* souhrn měsíce pod mřížkou: „Prosinec 2026: 3 aktivity · 12,4 km · 1:30:20“ */
+.gpx-calendar-summary {
+    margin-top: .75rem;
+    margin-bottom: 0;
+    font-size: .82rem;
+    color: #495057;
+    text-align: center;
+}
+
+/* seznam aktivit dne (#gpxDayModal) */
+.gpx-day-item {
+    display: flex;
+    gap: .6rem;
+    padding: .55rem .65rem;
+    background-color: #fff;
+    border: 1px solid var(--app-border);
+    border-radius: .5rem;
+}
+
+.gpx-day-item + .gpx-day-item {
+    margin-top: .5rem;
+}
+
+.gpx-day-item-icon {
+    display: inline-flex;
+    flex-shrink: 0;
+    align-items: center;
+    justify-content: center;
+    width: 1.9rem;
+    height: 1.9rem;
+    color: #495057;
+    background-color: #f1f3f5;
+    border-radius: .5rem;
+}
+
+.gpx-day-item-main {
+    min-width: 0;
+}
+
+.gpx-day-item-title {
+    font-size: .9rem;
+    font-weight: 600;
+    line-height: 1.25;
+}
+
+.gpx-day-item-time {
+    margin-left: .4rem;
+    font-size: .78rem;
+    font-weight: 400;
+    color: #6c757d;
+}
+
+.gpx-day-item-meta {
+    margin-top: .1rem;
+    font-size: .78rem;
+    color: #6c757d;
+}
+
 /* na mobilu menší písmo i padding, aby se 7 sloupců vešlo bez scrollu */
 @media (max-width: 575.98px) {
     .gpx-month-label {
@@ -1184,6 +1340,36 @@ button.calendar-day:not(:disabled):hover {
 
     .calendar-day.is-static .calendar-day-num {
         font-size: .75rem;
+    }
+
+    /* fáze 6 – aktivita v buňce musí zůstat čitelná i v 7 sloupcích na mobilu */
+    #gpxCalendarGrid .calendar-day {
+        min-height: 3.6rem;
+        padding: .15rem;
+    }
+
+    #gpxCalendarGrid .calendar-day-num {
+        font-size: .75rem;
+    }
+
+    .gpx-activity {
+        gap: .12rem;
+        padding: .02rem .15rem;
+        font-size: .6rem;
+    }
+
+    .gpx-activity .bi {
+        font-size: .58rem;
+    }
+
+    .gpx-day-more {
+        padding: 0 .1rem;
+        font-size: .6rem;
+    }
+
+    .gpx-calendar-summary {
+        margin-top: .5rem;
+        font-size: .76rem;
     }
 }
 

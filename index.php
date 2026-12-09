@@ -291,9 +291,11 @@ if ($userName === '') {
     <div id="view-stats" style="display:none"></div>
 
     <!--
-        GPX data (fáze 1) – jen kostra: měsíční mřížka s navigací ◀ ▶ a prázdný
-        stav. Statický markup drží index.php, mřížku plní views/gpx_calendar.js
-        přes sdílený generátor Ui.renderMonthGrid (stejný jako kalendář plánů).
+        GPX data (fáze 1 + 6) – měsíční mřížka s navigací ◀ ▶, aktivitami
+        v buňkách, souhrnem měsíce a prázdným stavem. Statický markup drží
+        index.php, mřížku plní views/gpx_calendar.js přes sdílený generátor
+        Ui.renderMonthGrid (stejný jako kalendář plánů); data tahá z
+        GET /api/gpx_activities.php?month=RRRR-MM.
     -->
     <div id="view-gpx-data" style="display:none">
         <div class="row g-3">
@@ -314,17 +316,44 @@ if ($userName === '') {
                         </div>
                     </div>
                     <div class="card-body">
-                        <!-- mřížku (hlavička Po–Ne + buňky) vykresluje GpxCalendar.render() -->
+                        <!-- mřížku (hlavička Po–Ne + buňky s aktivitami) vykresluje GpxCalendar.render() -->
                         <div id="gpxCalendarGrid"></div>
+                        <!-- prázdný stav / chyba načtení – přepíná GpxCalendar.toggleEmpty() -->
                         <p class="gpx-calendar-empty" id="gpxCalendarEmpty" data-role="gpx-empty">
-                            Zatím žádná data. Nahraj aktivitu tlačítkem + Přidat.
+                            Žádné aktivity v tomto měsíci.
                         </p>
+                        <!-- souhrn měsíce – plní GpxCalendar.renderSummary() -->
+                        <p class="gpx-calendar-summary" id="gpxCalendarSummary" data-role="gpx-summary"
+                           style="display:none"></p>
                     </div>
                 </div>
             </div>
         </div>
     </div>
 </main>
+
+<!--
+    modal seznamu aktivit dne (fáze 6) – markup drží index.php, plní ho
+    GpxCalendar.openDayModal() (assets/js/views/gpx_calendar.js). Klik na den
+    s aktivitami v mřížce „GPX data“ otevře tenhle seznam; detail jednotlivé
+    aktivity (mapa, grafy) přijde v další fázi.
+-->
+<div class="modal fade" id="gpxDayModal" tabindex="-1" aria-labelledby="gpxDayModalTitle" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered modal-dialog-scrollable">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title" id="gpxDayModalTitle">Aktivity dne</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Zavřít"></button>
+            </div>
+            <div class="modal-body">
+                <div id="gpxDayModalList"></div>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-light" data-bs-dismiss="modal">Zavřít</button>
+            </div>
+        </div>
+    </div>
+</div>
 
 <!-- modal dne (fáze 13) – markup drží index.php, plní ho assets/js/modals/day.js -->
 <div class="modal fade" id="dayModal" tabindex="-1" aria-labelledby="dayModalTitle" aria-hidden="true">
