@@ -14,6 +14,7 @@ CREATE TABLE IF NOT EXISTS sport_types (
     code        VARCHAR(30) NOT NULL,
     name        VARCHAR(50) NOT NULL,
     icon        VARCHAR(50) DEFAULT NULL,          -- bootstrap icon class, např. "bi-bicycle"
+    gpx_alias   VARCHAR(255) DEFAULT NULL,         -- aliasy z GPX/TCX oddělené |, např. "Biking|Cycling"
     sort        INT NOT NULL DEFAULT 0,
     PRIMARY KEY (id),
     UNIQUE KEY uq_sport_types_code (code)

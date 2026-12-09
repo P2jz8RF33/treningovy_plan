@@ -28,3 +28,10 @@ define('BASE_URL', '');
 
 // Maximální velikost nahrávaného souboru (10 MB)
 define('MAX_UPLOAD_SIZE', 10 * 1024 * 1024);
+
+// ------------------------------------------------------------------
+// Sportovní metriky
+// ------------------------------------------------------------------
+// Maximální tepová frekvence pro výpočet HR zón v ActivityParseru
+// (fáze 3 – natvrdo; časem se přesune do uživatelského nastavení)
+define('HR_MAX', 180);
