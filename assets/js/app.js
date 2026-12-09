@@ -163,9 +163,16 @@ const App = {
         // „+ Přidat“ v navbaru otevírá modal nové aktivity (GPX data, fáze 2)
         if (this.els.addActivityBtn) {
             this.els.addActivityBtn.addEventListener('click', () => {
-                if (typeof ActivityModal !== 'undefined') {
-                    ActivityModal.open();
+                // activity.js je samostatný soubor – když se nenačte (404,
+                // blokovaný skript, stará cache), tlačítko by jen tiše nic
+                // nedělalo; uživatel musí vidět, co se pokazilo
+                if (typeof ActivityModal === 'undefined') {
+                    Ui.toast('Modul „Nová aktivita“ se nenačetl (chybí assets/js/modals/activity.js).', 'danger');
+
+                    return;
                 }
+
+                ActivityModal.open();
             });
         }
 
