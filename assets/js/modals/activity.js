@@ -20,6 +20,7 @@
  * Vyplněná pole se podbarví (třída `is-filled`), aby bylo vidět, co přišlo
  * ze souboru. Uživatel je může dál upravovat – parser se znovu nespouští.
  *
+ * *
  * Uložení je záměrně mimo plánovač: aktivita z hodinek se zapíše jen do
  * GPX tabulky, do tréninků (day_trainings) se nepropisuje nic. Kadence se
  * posílá jako `avg_cadence` – jedno obecné číslo bez jednotky; jestli jde
