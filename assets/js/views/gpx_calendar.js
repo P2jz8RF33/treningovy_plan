@@ -53,6 +53,22 @@ const GpxCalendar = {
         return this.init();
     },
 
+    /**
+     * Obnova pohledu po změně dat (uložení aktivity z modalu „Nová aktivita“).
+     *
+     * Na rozdíl od init() drží nastavený měsíc – když se uživatel proklikal
+     * na jiný měsíc, nemá ho uložení aktivity vrátit na dnešek. Zatím jen
+     * překreslí mřížku (data se ještě nenačítají, fáze 1); až bude kalendář
+     * aktivity načítat (fáze 6), přibude sem i fetch měsíce.
+     *
+     * @returns {HTMLElement|null} překreslená mřížka (null = view není v DOM)
+     */
+    refresh() {
+        this.cacheEls();
+
+        return this.render();
+    },
+
     /** Cache elementů + jednorázové napojení tlačítek ◀ ▶. */
     cacheEls() {
         this.els = {

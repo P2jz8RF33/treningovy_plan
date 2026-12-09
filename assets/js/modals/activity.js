@@ -7,6 +7,8 @@
  *   - close() – zavření modalu (formulář se čistí při hidden.bs.modal)
  *   - reset() – vyprázdní všechna pole, schová banner, hlášky i overlay
  *   - save()  – POST /api/gpx_activities.php (tabulka gpx_activities)
+ *               + obnova pohledu (GpxCalendar.refresh), aby nová aktivita
+ *               hned naskočila do kalendáře „GPX data“
  *
  * Nahrání souboru (drop / „Vybrat soubor“) jde na POST /api/activity_parse.php:
  * server soubor jen zparsuje (ActivityParser) a vrátí summary – nikam ho
@@ -831,6 +833,8 @@ const ActivityModal = {
      * Odešle aktivitu do gpx_activities (vlastní GPX data, plánovače se nic
      * netýká). Kadence jde jako `avg_cadence` – obecné číslo bez jednotky:
      * u běhu kroky/min, u plavání záběry/min, uživatel to pozná podle sportu.
+     *
+     * Po úspěchu: toast, zavření modalu a obnova pohledu (refreshView).
      */
     async save() {
         if (this.saving) {
@@ -855,11 +859,25 @@ const ActivityModal = {
 
             Ui.toast('Aktivita uložena (' + Ui.fmtDate(activity.activity_date) + ').', 'success');
             this.close();
+            this.refreshView();
         } catch (e) {
             Ui.toast('Aktivitu se nepodařilo uložit: ' + e.message, 'danger');
         } finally {
             Ui.loading(this.els.content, false);
             this.saving = false;
+        }
+    },
+
+    /**
+     * Obnoví pohled, který aktivitu zobrazuje (kalendář „GPX data“).
+     *
+     * Volá se po úspěšném uložení, aby se nová aktivita hned ukázala.
+     * GpxCalendar.refresh() si sám zkontroluje, jestli je view v DOM
+     * (když uživatel uložení spustil z jiné routy, je to jen no-op).
+     */
+    refreshView() {
+        if (typeof GpxCalendar !== 'undefined' && typeof GpxCalendar.refresh === 'function') {
+            GpxCalendar.refresh();
         }
     }
 };

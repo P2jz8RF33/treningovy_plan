@@ -58,7 +58,7 @@ UPDATE sport_types SET gpx_alias = 'Cardio|IndoorCardio|Elliptical|Rowing|Indoor
 --    (název/ikonu si klidně upravte podle sebe)
 -- -------------------------------------------------------------
 INSERT INTO sport_types (code, name, icon, sort, gpx_alias)
-SELECT 'cyklistika', 'Cyklistika', 'bi-bicycle', 10, 'Biking|Cycling|Bike|RoadCycling|Road Cycling|MountainBiking|Mountain Biking|MTB|GravelCycling|IndoorCycling|VirtualRide|Zwift'
+SELECT 'cyklistika', 'Cyklistika', 'bi-bicycle', 15, 'Biking|Cycling|Bike|RoadCycling|Road Cycling|MountainBiking|Mountain Biking|MTB|GravelCycling|IndoorCycling|VirtualRide|Zwift'
  WHERE NOT EXISTS (SELECT 1 FROM sport_types WHERE code = 'cyklistika');
 
 -- Kdyby sport 'cyklistika' už existoval (jen bez aliasů), doplní se aliasy:
