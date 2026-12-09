@@ -24,9 +24,12 @@
  * a k tomu agendu dne (fáze 16). Volá se po výběru plánu, po smazání, při
  * každém vstupu na #/kalendar a po každé změně z modalu dne (níže).
  *
- * Nová aktivita („GPX data“, fáze 2): tlačítko „+ Přidat“ v navbaru
+ * Nová aktivita („GPX data“, fáze 2/4): tlačítko „+ Přidat“ v navbaru
  * (#btnAddActivity) otevírá modal #addActivityModal – formulář + dropzone
- * (assets/js/modals/activity.js). Ukládání ani parsování GPX zatím neběží.
+ * (assets/js/modals/activity.js). Nahraný GPX/TCX jde na
+ * POST /api/activity_parse.php, který vrátí summary a modal jím vyplní
+ * formulář. Uložení jde do tabulky gpx_activities (vlastní GPX data mimo
+ * plánovač – do tréninků se nic nepropisuje).
  */
 const App = {
     routes: {

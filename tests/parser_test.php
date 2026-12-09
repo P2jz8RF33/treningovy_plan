@@ -157,7 +157,19 @@ check_same('max_hr', 160, $tread['max_hr']);
 check_same('calories', 400, $tread['calories']);
 check_same('avg_cadence (z Lap)', 84, $tread['avg_cadence']);
 check_same('started_at (06:15 UTC → 08:15 Praha)', '2026-06-02 08:15:00', $tread['started_at']->format('Y-m-d H:i:s'));
-check_same('raw_analysis_json (žádné zóny ani splity)', null, $tread['raw_analysis_json']);
+check_same(
+    'raw_analysis_json: bez trackpointů nejsou zóny',
+    null,
+    $tread['raw_analysis_json']['hr_zones'] ?? null
+);
+check(
+    'raw_analysis_json: splits z kol (5 km bez trackpointů)',
+    count($tread['raw_analysis_json']['splits'] ?? []) === 5
+        && ($tread['raw_analysis_json']['splits'][0]['estimated'] ?? false) === true,
+    json_encode($tread['raw_analysis_json']['splits'] ?? [])
+);
+check_same('raw_analysis_json: kolo je v laps', 1, count($tread['raw_analysis_json']['laps'] ?? []));
+check_same('raw_analysis_json: sport.code', 'beh', $tread['raw_analysis_json']['sport']['code'] ?? null);
 check(
     'warning o chybějících trackpointech',
     in_array('Soubor neobsahuje trackpointy, některé metriky dopočítány z lap agregátů.', $tread['warnings'], true)
@@ -277,6 +289,188 @@ if ($dbMap === []) {
     check('sport_map_from_db() vrací aliasy', count($dbMap) > 0);
     $notes[] = 'sport_map_from_db(): ' . count($dbMap) . ' aliasů, např. '
         . implode(', ', array_slice(array_keys($dbMap), 0, 5));
+}
+
+echo "\n=== 10) Reálná data (tests/real_gpx_data) ===\n";
+
+// stejné aliasy jako v DB (test nesmí záviset na DB)
+$realMap = [
+    'Running|Run|Jogging|Treadmill|TrailRunning' => 'beh',
+    'Walking|Walk|Hike|Hiking'                   => 'chuze',
+    'Biking|Cycling|Bike|IndoorCycling'          => 'cyklistika',
+    'Swimming|Swim|PoolSwimming|LapSwimming'     => 'plavani',
+    'Cardio|IndoorCardio|Elliptical'             => 'kardio',
+    'Rowing|IndoorRowing|RowingMachine'          => 'kardio',
+];
+
+$realDir = __DIR__ . '/real_gpx_data';
+
+/** Číslo ± tolerance. */
+function check_close(string $label, $expected, $actual, float $tolerance): void
+{
+    $ok = is_int($actual) || is_float($actual)
+        ? abs((float) $actual - (float) $expected) <= $tolerance
+        : false;
+
+    check($label, $ok, $ok ? '' : 'očekáváno ' . $expected . ' ±' . $tolerance . ', vráceno ' . var_export($actual, true));
+}
+
+if (!is_dir($realDir)) {
+    $notes[] = 'tests/real_gpx_data chybí – sekce s reálnými daty přeskočena';
+} else {
+    $folders = glob($realDir . '/*', GLOB_ONLYDIR) ?: [];
+    sort($folders);
+
+    // --- 10a) všechny soubory se musí naparsovat ------------------
+    $parsed = [];
+
+    foreach ($folders as $folder) {
+        foreach (glob($folder . '/*') ?: [] as $file) {
+            $ext = strtolower((string) pathinfo($file, PATHINFO_EXTENSION));
+
+            try {
+                $parsed[basename($folder)][$ext] = ActivityParser::parse($file, ['sport_map' => $realMap]);
+                check(basename($folder) . '/' . basename($file) . ' se naparsoval', true);
+            } catch (Throwable $e) {
+                check(
+                    basename($folder) . '/' . basename($file) . ' se naparsoval',
+                    false,
+                    get_class($e) . ': ' . $e->getMessage()
+                );
+            }
+        }
+    }
+
+    // --- 10b) GPX a TCX stejné aktivity: stejný sport i datum -----
+    foreach ($parsed as $folder => $files) {
+        $gpx = $files['gpx'] ?? null;
+        $tcx = $files['tcx'] ?? null;
+
+        if ($gpx === null || $tcx === null) {
+            continue;
+        }
+
+        check_same($folder . ': GPX i TCX → stejný sport', $gpx['activity_type_code'], $tcx['activity_type_code']);
+        check_same($folder . ': GPX i TCX → stejné datum', $gpx['activity_date'], $tcx['activity_date']);
+        check($folder . ': datum není NULL', $tcx['activity_date'] !== null);
+        check_same($folder . ': source_format GPX', 'gpx', $gpx['source_format']);
+        check_same($folder . ': source_format TCX', 'tcx', $tcx['source_format']);
+    }
+
+    // --- 10c) běh: oba formáty musí dát skoro stejná čísla --------
+    $behGpx = $parsed['beh']['gpx'] ?? null;
+    $behTcx = $parsed['beh']['tcx'] ?? null;
+
+    if ($behGpx !== null && $behTcx !== null) {
+        check_close('beh: vzdálenost GPX vs TCX (m)', $behTcx['distance_m'], $behGpx['distance_m'], 100);
+        check_close('beh: doba GPX vs TCX (s)', $behTcx['duration_s'], $behGpx['duration_s'], 60);
+        check_same('beh: avg_hr stejné', $behTcx['avg_hr'], $behGpx['avg_hr']);
+        check_same('beh: max_hr stejné', $behTcx['max_hr'], $behGpx['max_hr']);
+        check_same('beh: kadence TCX (ns3:RunCadence) = GPX (gpxtpx:cad)', $behTcx['avg_cadence'], $behGpx['avg_cadence']);
+        check_same('beh TCX: max_cadence (ns3:MaxRunCadence)', 84, $behTcx['max_cadence']);
+        check_same('beh: HR zóny stejné', $behGpx['raw_analysis_json']['hr_zones'], $behTcx['raw_analysis_json']['hr_zones']);
+        check_same('beh GPX: 16 splitů', 16, count($behGpx['raw_analysis_json']['splits']));
+        check_same('beh TCX: 16 splitů', 16, count($behTcx['raw_analysis_json']['splits']));
+        check_close(
+            'beh: čas 1. km GPX vs TCX (s)',
+            $behTcx['raw_analysis_json']['splits'][0]['time_s'],
+            $behGpx['raw_analysis_json']['splits'][0]['time_s'],
+            5
+        );
+        check_same('beh: elevation gain stejný', $behTcx['elevation_gain_m'], $behGpx['elevation_gain_m']);
+        check_same('beh: elevation loss stejný', $behTcx['elevation_loss_m'], $behGpx['elevation_loss_m']);
+        check_same('beh TCX: 17 kol v laps', 17, count($behTcx['raw_analysis_json']['laps']));
+        check_same('beh GPX: název trasy', 'Praha Běh', $behGpx['activity_name']);
+        check_close('beh GPX: teplota z gpxtpx:atemp (°C)', 20.6, $behGpx['raw_analysis_json']['temperature']['avg_c'], 0.1);
+        check_same('beh TCX: teplotu neobsahuje', null, $behTcx['raw_analysis_json']['temperature']['avg_c']);
+        check_same('beh TCX: calories', 1490, $behTcx['calories']);
+        check_same('beh GPX: calories nejsou', null, $behGpx['calories']);
+    }
+
+    // --- 10d) chůze: TCX má Sport="Other", sport se odhadne z dat --
+    $chuzeGpx = $parsed['chuze']['gpx'] ?? null;
+    $chuzeTcx = $parsed['chuze']['tcx'] ?? null;
+
+    if ($chuzeGpx !== null && $chuzeTcx !== null) {
+        check_same('chuze TCX: raw sport', 'Other', $chuzeTcx['activity_type_raw']);
+        check_same('chuze TCX: odhad sportu', 'Walking', $chuzeTcx['sport_hint']);
+        check_close('chuze: vzdálenost GPX vs TCX (m)', $chuzeTcx['distance_m'], $chuzeGpx['distance_m'], 100);
+        check_same('chuze: avg_hr stejné', $chuzeTcx['avg_hr'], $chuzeGpx['avg_hr']);
+        check_same('chuze TCX: kadence (ns3:AvgRunCadence)', 51, $chuzeTcx['avg_cadence']);
+        check_same('chuze TCX: 7 splitů', 7, count($chuzeTcx['raw_analysis_json']['splits']));
+        check_same('chuze GPX: 7 splitů', 7, count($chuzeGpx['raw_analysis_json']['splits']));
+    }
+
+    // --- 10e) indoor: TCX má data, GPX jen datum z <metadata> ------
+    $kardioGpx = $parsed['kardio']['gpx'] ?? null;
+    $kardioTcx = $parsed['kardio']['tcx'] ?? null;
+
+    if ($kardioGpx !== null && $kardioTcx !== null) {
+        check_same('kardio TCX: odhad sportu', 'IndoorCardio', $kardioTcx['sport_hint']);
+        check_same('kardio TCX: duration_s', 3829, $kardioTcx['duration_s']);
+        check_same('kardio TCX: pohyb = celkový čas (bez vzdálenosti)', 3829, $kardioTcx['moving_time_s']);
+        check_same('kardio TCX: distance_m', 0, $kardioTcx['distance_m']);
+        check_same('kardio TCX: avg_hr', 117, $kardioTcx['avg_hr']);
+        check_same('kardio TCX: calories', 455, $kardioTcx['calories']);
+        check_same('kardio GPX: bez trackpointů nemá dobu', null, $kardioGpx['duration_s']);
+        check_same('kardio GPX: datum z <metadata>', '2026-12-07', $kardioGpx['activity_date']);
+    }
+
+    $plavTcx = $parsed['plavani']['tcx'] ?? null;
+
+    if ($plavTcx !== null) {
+        check_same('plavani TCX: odhad sportu', 'Swimming', $plavTcx['sport_hint']);
+        check_same('plavani TCX: záběry z ns3:Steps', 849, $plavTcx['steps']);
+        check_same('plavani TCX: distance_m', 1100, $plavTcx['distance_m']);
+        check_same('plavani TCX: pohyb = celkový čas', $plavTcx['duration_s'], $plavTcx['moving_time_s']);
+        check_same('plavani TCX: 1 split z kola', 1, count($plavTcx['raw_analysis_json']['splits']));
+        check_same(
+            'plavani TCX: split je označený jako odhad',
+            true,
+            $plavTcx['raw_analysis_json']['splits'][0]['estimated'] ?? null
+        );
+    }
+
+    $bikeGpx = $parsed['rotoped']['gpx'] ?? null;
+    $bikeTcx = $parsed['rotoped']['tcx'] ?? null;
+
+    if ($bikeGpx !== null && $bikeTcx !== null) {
+        check_same('rotoped GPX: sport (indoor_cycling)', 'cyklistika', $bikeGpx['activity_type_code']);
+        check_same('rotoped TCX: sport (Biking)', 'cyklistika', $bikeTcx['activity_type_code']);
+        check_same('rotoped TCX: duration_s', 1831, $bikeTcx['duration_s']);
+        check_same('rotoped TCX: pohyb = celkový čas', 1831, $bikeTcx['moving_time_s']);
+        check_same('rotoped TCX: avg_hr', 138, $bikeTcx['avg_hr']);
+        check_same('rotoped TCX: max_hr', 160, $bikeTcx['max_hr']);
+    }
+
+    $rowTcx = $parsed['veslovani unitr']['tcx'] ?? null;
+
+    if ($rowTcx !== null) {
+        check_same('veslování TCX: odhad sportu', 'Rowing', $rowTcx['sport_hint']);
+        check_same('veslování TCX: sport (Rowing → kardio)', 'kardio', $rowTcx['activity_type_code']);
+        check_same('veslování TCX: tempa z ns3:Steps', 898, $rowTcx['steps']);
+        check_same('veslování TCX: duration_s', 1812, $rowTcx['duration_s']);
+    }
+
+    // --- 10f) JSON: souhrnné statistiky, žádné trackpointy ---------
+    if ($behTcx !== null) {
+        $json = $behTcx['raw_analysis_json'];
+
+        check_same('JSON: verze', ActivityParser::ANALYSIS_VERSION, $json['version'] ?? null);
+        check_same('JSON: formát', 'tcx', $json['source']['format'] ?? null);
+        check_same('JSON: sport.code', 'beh', $json['sport']['code'] ?? null);
+        check_same('JSON: 1311 bodů (jen počet)', 1311, $json['source']['points'] ?? null);
+        check_same('JSON: elevation min', 185.6, $json['elevation']['min_m'] ?? null);
+        check_same('JSON: elevation max', 270.2, $json['elevation']['max_m'] ?? null);
+        check_same('JSON: bez pauzy → stopped_time_s NULL', null, $json['stopped_time_s'] ?? null);
+        check_close('JSON: avg_pace_s_per_km', 410, $json['avg_pace_s_per_km'] ?? null, 5);
+        check_same('JSON: data_presence.hr', true, $json['data_presence']['hr'] ?? null);
+        check_same('JSON: data_presence.position', true, $json['data_presence']['position'] ?? null);
+        check_same('JSON: data_presence.distance', true, $json['data_presence']['distance'] ?? null);
+        check_same('JSON: hr_max_set', 180, $json['hr_max_set'] ?? null);
+    }
+
+    $notes[] = 'reálná data: ' . count($folders) . ' složek (beh, chuze, kardio, plavani, rotoped, veslování unitr)';
 }
 
 echo "\n------------------------------------------------------------------\n";

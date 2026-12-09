@@ -2,6 +2,12 @@
 --  Tréninkové plány - databázové schéma
 --  MySQL / MariaDB, InnoDB, utf8mb4
 --  Spustit jako první, potom seed.sql
+--
+--  Navazující migrace (až po tomhle skriptu):
+--    sql/auth.sql            - tabulka users (přihlášení)
+--    sql/gpx_alias.sql       - aliasy sportů z GPX/TCX
+--    sql/gpx_activities.sql  - gpx_activities (aktivity z hodinek,
+--                              vlastní tabulka mimo plánovač)
 -- =============================================================
 
 SET NAMES utf8mb4;

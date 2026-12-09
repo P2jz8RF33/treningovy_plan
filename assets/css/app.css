@@ -1242,6 +1242,32 @@ button.calendar-day:not(:disabled):hover {
     color: #6c757d;
 }
 
+/* pole vyplněná z nahraného souboru – světle zelená, aby bylo na první
+   pohled vidět, co přišlo z GPX/TCX a co je potřeba doplnit ručně */
+#addActivityModal .form-control.is-filled,
+#addActivityModal .form-select.is-filled {
+    background-color: #eaf7ee;
+    border-color: #8fd3a4;
+}
+
+#addActivityModal .form-control.is-filled:focus,
+#addActivityModal .form-select.is-filled:focus {
+    border-color: #198754;
+    box-shadow: 0 0 0 .2rem rgba(25, 135, 84, .15);
+}
+
+/* banner a hlášky nad formulářem – kompaktnější, ať se formulář vejde */
+#addActivityModal .alert {
+    padding: .5rem .75rem;
+    margin-bottom: .75rem;
+    font-size: .875rem;
+}
+
+/* hlášky parseru pod sebou */
+#activityParseWarnings .small > div + div {
+    margin-top: .15rem;
+}
+
 /* na mobilu menší overlay i dropzone popisek (modal je fullscreen) */
 @media (max-width: 767.98px) {
     .activity-drop-overlay {

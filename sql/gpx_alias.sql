@@ -23,23 +23,34 @@ ALTER TABLE sport_types
 -- -------------------------------------------------------------
 -- 2) Aliasy pro sporty, které v číselníku už jsou
 --    (když některý kód v DB není, UPDATE prostě nic neudělá)
+--
+--    Hodnoty vycházejí z reálných souborů Garmin Connect
+--    (tests/real_gpx_data): GPX <type> = running, walking, indoor_cardio,
+--    lap_swimming, indoor_cycling, indoor_rowing; TCX Sport = Running,
+--    Biking nebo Other.
+--    ActivityParser navíc umí sport odhadnout z dat (TCX Sport="Other"),
+--    a to hodnotami Swimming / Rowing / IndoorCardio / Running / Walking –
+--    proto musí být tyhle názvy v aliasech taky.
 -- -------------------------------------------------------------
-UPDATE sport_types SET gpx_alias = 'Running|Run|Jogging|Treadmill|TrailRunning|Trail Running|Hiking/Trail'
+UPDATE sport_types SET gpx_alias = 'Running|Run|Jogging|Treadmill|TrailRunning|Trail Running|VirtualRun|RaceRunning'
  WHERE code = 'beh';
 
-UPDATE sport_types SET gpx_alias = 'Swimming|Swim|PoolSwimming|OpenWaterSwimming|Open Water'
+UPDATE sport_types SET gpx_alias = 'Swimming|Swim|PoolSwimming|LapSwimming|OpenWaterSwimming|Open Water'
  WHERE code = 'plavani';
 
-UPDATE sport_types SET gpx_alias = 'Walking|Walk|Hike|Hiking'
+UPDATE sport_types SET gpx_alias = 'Walking|Walk|Hike|Hiking|CasualWalking|IndoorWalking'
  WHERE code = 'chuze';
 
 UPDATE sport_types SET gpx_alias = 'NordicWalking|Nordic Walking'
  WHERE code = 'nordicwalking';
 
-UPDATE sport_types SET gpx_alias = 'StrengthTraining|Strength|WeightTraining|Workout|Training|Other'
+-- "Other" tu záměrně není: TCX Sport="Other" nemá vypovídací hodnotu
+-- a parser ho řeší odhadem z dat (viz sport_hint v ActivityParseru).
+UPDATE sport_types SET gpx_alias = 'StrengthTraining|Strength|WeightTraining|Workout|IndoorStrength'
  WHERE code = 'posilovani';
 
-UPDATE sport_types SET gpx_alias = 'Cardio|Elliptical|Rowing|StairClimbing|IndoorCycling'
+-- IndoorCycling tu být nesmí – patří do cyklistiky (níž)
+UPDATE sport_types SET gpx_alias = 'Cardio|IndoorCardio|Elliptical|Rowing|IndoorRowing|RowingMachine|StairClimbing|JumpRope'
  WHERE code = 'kardio';
 
 -- -------------------------------------------------------------
@@ -47,12 +58,12 @@ UPDATE sport_types SET gpx_alias = 'Cardio|Elliptical|Rowing|StairClimbing|Indoo
 --    (název/ikonu si klidně upravte podle sebe)
 -- -------------------------------------------------------------
 INSERT INTO sport_types (code, name, icon, sort, gpx_alias)
-SELECT 'cyklistika', 'Cyklistika', 'bi-bicycle', 10, 'Biking|Cycling|Bike|RoadCycling|Road Cycling|MountainBiking|Mountain Biking|MTB|GravelCycling|IndoorCycling'
+SELECT 'cyklistika', 'Cyklistika', 'bi-bicycle', 10, 'Biking|Cycling|Bike|RoadCycling|Road Cycling|MountainBiking|Mountain Biking|MTB|GravelCycling|IndoorCycling|VirtualRide|Zwift'
  WHERE NOT EXISTS (SELECT 1 FROM sport_types WHERE code = 'cyklistika');
 
 -- Kdyby sport 'cyklistika' už existoval (jen bez aliasů), doplní se aliasy:
 UPDATE sport_types
-   SET gpx_alias = 'Biking|Cycling|Bike|RoadCycling|Road Cycling|MountainBiking|Mountain Biking|MTB|GravelCycling|IndoorCycling'
+   SET gpx_alias = 'Biking|Cycling|Bike|RoadCycling|Road Cycling|MountainBiking|Mountain Biking|MTB|GravelCycling|IndoorCycling|VirtualRide|Zwift'
  WHERE code = 'cyklistika' AND (gpx_alias IS NULL OR gpx_alias = '');
 
 -- -------------------------------------------------------------

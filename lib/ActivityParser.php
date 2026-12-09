@@ -8,7 +8,9 @@
  * Co vrací (asociativní pole):
  *   source_format      'tcx' | 'gpx'
  *   activity_type_raw  sport tak, jak ho zapsaly hodinky (Sport="Biking", <type>cycling</type>)
+ *   sport_hint         odhad sportu, když soubor říká jen "Other" (Walking/Running/…), jinak NULL
  *   activity_type_code kód ze sport_types.code (mapováno přes gpx_alias) nebo NULL
+ *   activity_name      název trasy (GPX <trk><name>), jinak NULL
  *   started_at         DateTimeImmutable v Europe/Prague (nebo NULL)
  *   activity_date      'Y-m-d' v Europe/Prague (nebo NULL) – datum se počítá v Praze, ne v UTC
  *   duration_s         celkový čas včetně pauz (int|null)
@@ -17,13 +19,18 @@
  *   avg_hr, max_hr     tepy (int|null)
  *   calories           kcal (int|null)
  *   avg_cadence        kadence (int|null)
+ *   max_cadence        maximální kadence (int|null)
+ *   steps              záběry (plavání) / tempa (veslování) z ns3:Steps (int|null)
  *   avg_speed_mps      průměrná rychlost m/s (float|null, 2 desetinná místa)
  *   max_speed_mps      maximální rychlost m/s (float|null)
  *   elevation_gain_m   nastoupané metry (int|null)
  *   elevation_loss_m   sestoupené metry (int|null)
  *   avg_power_w        průměrné watty (int|null)
  *   max_power_w        maximální watty (int|null)
- *   raw_analysis_json  ['hr_zones' => [...], 'splits' => [...]] nebo NULL
+ *   raw_analysis_json  všechny souhrnné statistiky (bez trackpointů) pro pozdější
+ *                      zpracování: source, sport, časy, vzdálenost, rychlosti, HR,
+ *                      kadence, výšky, power, teplota, hr_zones, splits, laps
+ *                      (NULL = ze souboru se nepodařilo nic spočítat)
  *   warnings           pole hlášek pro uživatele (nejsou to chyby)
  *
  * Chybějící data = NULL + hláška ve warnings. RuntimeException padá jen když
@@ -59,6 +66,15 @@ final class ActivityParser
 
     /** Kolik bajtů ze začátku souboru stačí na detekci formátu. */
     private const DETECT_BYTES = 8192;
+
+    /** Menší celková vzdálenost = hodinky vzdálenost nezaznamenaly (rotoped, kardio). */
+    private const MIN_DISTANCE_M = 1.0;
+
+    /** Verze struktury raw_analysis_json (pro pozdější zpracování). */
+    public const ANALYSIS_VERSION = 1;
+
+    /** Sporty, u kterých nemá cenu věřit názvu a zkusí se odhad z dat. */
+    private const VAGUE_SPORTS = ['other', 'unknown', 'workout', 'training', 'activity'];
 
     // =================================================================
     // Veřejné API
@@ -101,24 +117,51 @@ final class ActivityParser
         $result = self::assemble($format, $draft, $hrMax, $warnings);
 
         // mapování sportu na číselník (case/mezery/interpunkce nehrají roli)
-        $raw  = $result['activity_type_raw'];
-        $code = null;
+        // 1) co napsaly hodinky, 2) když je to jen "Other", odhad z dat
+        $raw      = $result['activity_type_raw'];
+        $hint     = $result['sport_hint'];
+        $code     = self::map_sport(is_string($raw) ? $raw : null, $sportMap);
+        $hintCode = $code === null ? self::map_sport($hint, $sportMap) : null;
 
-        if (is_string($raw) && $raw !== '') {
-            $key  = self::normalize_alias($raw);
-            $code = $key === '' ? null : ($sportMap[$key] ?? null);
+        if ($hintCode !== null) {
+            $code = $hintCode;
+        }
 
-            // hlášku dávej jen když je mapování vůbec nastavené (jinak by to
-            // u každého souboru spamovalo do doby, než se doplní gpx_alias)
-            if ($code === null && $sportMap !== []) {
-                $warnings[] = 'Sport „' . $raw . '“ se nepodařilo namapovat na číselník sportů.';
+        // hlášku dávej jen když je mapování vůbec nastavené (jinak by to
+        // u každého souboru spamovalo do doby, než se doplní gpx_alias)
+        if ($code === null && $sportMap !== []) {
+            $label = is_string($raw) && $raw !== '' ? $raw : ($hint ?? '');
+
+            if ($label !== '') {
+                $warnings[] = 'Sport „' . $label . '“ se nepodařilo namapovat na číselník sportů.';
             }
         }
 
         $result['activity_type_code'] = $code;
         $result['warnings']           = $warnings;
 
+        // kód sportu i do JSONu (konzument nemusí mít mapu k dispozici)
+        if (is_array($result['raw_analysis_json'])) {
+            $result['raw_analysis_json']['sport']['code'] = $code;
+        }
+
         return $result;
+    }
+
+    /**
+     * Jeden název sportu → kód z číselníku (null = nenamapováno).
+     *
+     * @param array<string, string> $sportMap
+     */
+    private static function map_sport(?string $value, array $sportMap): ?string
+    {
+        if ($value === null || $value === '') {
+            return null;
+        }
+
+        $key = self::normalize_alias($value);
+
+        return $key === '' ? null : ($sportMap[$key] ?? null);
     }
 
     /**
@@ -406,6 +449,32 @@ final class ActivityParser
         return str_starts_with($text, "\xEF\xBB\xBF") ? substr($text, 3) : $text;
     }
 
+    /**
+     * Prázdný koncept (draft) – společný pro TCX i GPX, aby se klíče nerozjely.
+     *
+     * @return array<string, mixed>
+     */
+    private static function empty_draft(): array
+    {
+        return [
+            'activity_type_raw' => null,
+            'activity_name'     => null,
+            'started_at'        => null,
+            'duration_s'        => null,
+            'distance_m'        => null,
+            'avg_hr'            => null,
+            'max_hr'            => null,
+            'calories'          => null,
+            'cadence_lap'       => null,
+            'max_cadence_lap'   => null,
+            'max_speed_mps'     => null,
+            'moving_time_s'     => null,
+            'steps'             => null,
+            'laps'              => [],
+            'points'            => [],
+        ];
+    }
+
     // =================================================================
     // TCX
     // =================================================================
@@ -418,19 +487,7 @@ final class ActivityParser
      */
     private static function parse_tcx(SimpleXMLElement $xml, array &$warnings): array
     {
-        $draft = [
-            'activity_type_raw' => null,
-            'started_at'        => null,
-            'duration_s'        => null,
-            'distance_m'        => null,
-            'avg_hr'            => null,
-            'max_hr'            => null,
-            'calories'          => null,
-            'cadence_lap'       => null,
-            'max_speed_mps'     => null,
-            'moving_time_s'     => null,
-            'points'            => [],
-        ];
+        $draft = self::empty_draft();
 
         $activities = self::kids($xml, 'Activities');
 
@@ -473,19 +530,22 @@ final class ActivityParser
             $warnings[] = 'TCX neobsahuje žádné kolo (Lap).';
         }
 
-        $totalTime  = 0.0;
-        $hasTime    = false;
-        $totalDist  = 0.0;
-        $hasDist    = false;
-        $calories   = 0;
-        $hasCal     = false;
-        $hrWeighted = 0.0;
-        $hrWeight   = 0.0;
-        $maxHr      = null;
+        $totalTime   = 0.0;
+        $hasTime     = false;
+        $totalDist   = 0.0;
+        $hasDist     = false;
+        $calories    = 0;
+        $hasCal      = false;
+        $hrWeighted  = 0.0;
+        $hrWeight    = 0.0;
+        $maxHr       = null;
         $cadWeighted = 0.0;
         $cadWeight   = 0.0;
-        $maxSpeed   = null;
-        $points     = [];
+        $maxCadence  = null;
+        $maxSpeed    = null;
+        $steps       = null;
+        $points      = [];
+        $lapList     = [];
 
         foreach ($laps as $lap) {
             $lapTime = self::num($lap, 'TotalTimeSeconds');
@@ -499,7 +559,8 @@ final class ActivityParser
             $lapDist = self::num($lap, 'DistanceMeters');
 
             if ($lapDist !== null) {
-                $totalDist += max(0.0, $lapDist);
+                $lapDist    = max(0.0, $lapDist);
+                $totalDist += $lapDist;
                 $hasDist    = true;
             }
 
@@ -525,13 +586,30 @@ final class ActivityParser
                 $maxHr = $maxHr === null ? $lapMaxHr : max($maxHr, $lapMaxHr);
             }
 
-            // kadence kola (TCX Lap/Cadence = průměr kola) → vážený průměr
-            $lapCad = self::num($lap, 'Cadence');
+            // Kadence kola: starší zápis ji má v <Cadence>, Garmin v extensions
+            // (ns3:AvgRunCadence / ns3:AvgBikeCadence) → vážený průměr podle času
+            $lapCad = self::first_not_null(
+                self::num($lap, 'Cadence'),
+                self::extension_num($lap, ['AvgRunCadence', 'AvgBikeCadence', 'AvgCadence'])
+            );
 
             if ($lapCad !== null) {
                 $weight       = ($lapTime !== null && $lapTime > 0) ? $lapTime : 1.0;
                 $cadWeighted += $lapCad * $weight;
                 $cadWeight   += $weight;
+            }
+
+            $lapMaxCad = self::extension_num($lap, ['MaxRunCadence', 'MaxBikeCadence', 'MaxCadence']);
+
+            if ($lapMaxCad !== null) {
+                $maxCadence = $maxCadence === null ? (int) round($lapMaxCad) : max($maxCadence, (int) round($lapMaxCad));
+            }
+
+            // ns3:Steps = záběry (plavání) nebo tempa (veslování)
+            $lapSteps = self::extension_num($lap, ['Steps']);
+
+            if ($lapSteps !== null) {
+                $steps = (int) round(($steps ?? 0) + $lapSteps);
             }
 
             $lapSpeed = self::num($lap, 'MaximumSpeed');
@@ -540,11 +618,34 @@ final class ActivityParser
                 $maxSpeed = $maxSpeed === null ? $lapSpeed : max($maxSpeed, $lapSpeed);
             }
 
+            $lapSpeedAvg = self::extension_num($lap, ['AvgSpeed']);
+
+            $lapParsed = [];
+
             foreach (self::kids($lap, 'Track') as $track) {
                 foreach (self::kids($track, 'Trackpoint') as $point) {
-                    $points[] = self::tcx_point($point);
+                    $lapParsed[] = self::tcx_point($point);
                 }
             }
+
+            foreach ($lapParsed as $point) {
+                $points[] = $point;
+            }
+
+            $lapList[] = [
+                'index'         => count($lapList) + 1,
+                'time_s'        => $lapTime === null ? null : (int) round($lapTime),
+                'distance_m'    => $lapDist === null ? null : (int) round($lapDist),
+                'avg_hr'        => $lapHr,
+                'max_hr'        => $lapMaxHr,
+                'calories'      => $lapCal === null ? null : (int) round($lapCal),
+                'avg_speed_mps' => $lapSpeedAvg === null ? null : round($lapSpeedAvg, 2),
+                'max_speed_mps' => $lapSpeed === null ? null : round($lapSpeed, 2),
+                'avg_cadence'   => $lapCad === null ? null : (int) round($lapCad),
+                'max_cadence'   => $lapMaxCad === null ? null : (int) round($lapMaxCad),
+                'steps'         => $lapSteps === null ? null : (int) round($lapSteps),
+                'points'        => count($lapParsed),
+            ];
         }
 
         if ($hasTime) {
@@ -563,10 +664,13 @@ final class ActivityParser
             $draft['avg_hr'] = (int) round($hrWeighted / $hrWeight);
         }
 
-        $draft['max_hr']        = $maxHr;
-        $draft['cadence_lap']   = $cadWeight > 0 ? (int) round($cadWeighted / $cadWeight) : null;
-        $draft['max_speed_mps'] = $maxSpeed;
-        $draft['points']        = $points;
+        $draft['max_hr']          = $maxHr;
+        $draft['cadence_lap']     = $cadWeight > 0 ? (int) round($cadWeighted / $cadWeight) : null;
+        $draft['max_cadence_lap'] = $maxCadence;
+        $draft['max_speed_mps']   = $maxSpeed;
+        $draft['steps']           = $steps;
+        $draft['laps']            = $lapList;
+        $draft['points']          = $points;
 
         // Bez trackpointů (treadmill, bazén) zůstávají jen agregáty kol (spec 2)
         if ($points === []) {
@@ -587,6 +691,12 @@ final class ActivityParser
         $position = self::kid($tp, 'Position');
         $time     = self::text($tp, 'Time');
 
+        // Kadence: standardní <Cadence> (bike), Garmin ji u běhu dává do ns3:RunCadence
+        $cadence = self::first_not_null(
+            self::num($tp, 'Cadence'),
+            self::extension_num($tp, ['RunCadence', 'BikeCadence', 'cad'])
+        );
+
         return [
             't'     => ($time !== null && $time !== '') ? self::iso_timestamp($time) : null,
             'dist'  => self::num($tp, 'DistanceMeters'),
@@ -594,8 +704,9 @@ final class ActivityParser
             'lat'   => $position === null ? null : self::num($position, 'LatitudeDegrees'),
             'lon'   => $position === null ? null : self::num($position, 'LongitudeDegrees'),
             'hr'    => self::hr_of(self::kid($tp, 'HeartRateBpm')),
-            'cad'   => self::int_or_null(self::num($tp, 'Cadence')),
+            'cad'   => self::int_or_null($cadence),
             'power' => self::extension_num($tp, ['Watts', 'Power', 'power']),
+            'temp'  => self::extension_num($tp, ['Temp', 'temp']),
         ];
     }
 
@@ -614,24 +725,20 @@ final class ActivityParser
      */
     private static function parse_gpx(SimpleXMLElement $xml, array &$warnings): array
     {
-        $draft = [
-            'activity_type_raw' => null,
-            'started_at'        => null,
-            'duration_s'        => null,
-            'distance_m'        => null,
-            'avg_hr'            => null,
-            'max_hr'            => null,
-            'calories'          => null,
-            'cadence_lap'       => null,
-            'max_speed_mps'     => null,
-            'moving_time_s'     => null,
-            'points'            => [],
-        ];
+        $draft = self::empty_draft();
+
+        // <metadata><time> = čas exportu/začátku (u indoor souborů jediný čas v GPX)
+        $metadata = self::kid($xml, 'metadata');
+        $metaTime = $metadata === null ? null : self::text($metadata, 'time');
+        $metaTs   = ($metaTime !== null && $metaTime !== '') ? self::iso_timestamp($metaTime) : null;
+
+        $metaName = $metadata === null ? null : self::first_value($metadata, ['name']);
 
         $tracks = self::kids($xml, 'trk');
 
         if ($tracks === []) {
             $warnings[] = 'GPX neobsahuje žádnou trasu (trk).';
+            self::gpx_fallback_start($draft, $metaTs, $warnings);
 
             return $draft;
         }
@@ -641,6 +748,15 @@ final class ActivityParser
         }
 
         $track = $tracks[0];
+
+        // <trk><name> = název trasy („Praha Běh“), jen pro informaci
+        $name = self::text($track, 'name');
+
+        if ($name === null || $name === '') {
+            $name = $metaName;
+        }
+
+        $draft['activity_name'] = ($name === null || $name === '') ? null : $name;
 
         // <trk><type> = sport (u Garminu/Stravy), někdy až v extensions
         $type = self::text($track, 'type');
@@ -667,6 +783,7 @@ final class ActivityParser
                     'hr'    => self::int_or_null(self::extension_num($pt, ['hr'])),
                     'cad'   => self::int_or_null(self::extension_num($pt, ['cad'])),
                     'power' => self::int_or_null(self::extension_num($pt, ['power', 'Power', 'watts'])),
+                    'temp'  => self::extension_num($pt, ['atemp', 'temp', 'Temp']),
                 ];
             }
         }
@@ -675,6 +792,7 @@ final class ActivityParser
 
         if ($points === []) {
             $warnings[] = 'GPX neobsahuje žádné trackpointy.';
+            self::gpx_fallback_start($draft, $metaTs, $warnings);
 
             return $draft;
         }
@@ -696,16 +814,7 @@ final class ActivityParser
         }
 
         if ($firstTs === null) {
-            $metadata  = self::kid($xml, 'metadata');
-            $metaTime  = $metadata === null ? null : self::text($metadata, 'time');
-            $metaTs    = ($metaTime !== null && $metaTime !== '') ? self::iso_timestamp($metaTime) : null;
-
-            if ($metaTs !== null) {
-                $draft['started_at'] = self::timestamp_datetime($metaTs);
-                $warnings[]          = 'Trackpointy neobsahují čas, použit čas z <metadata>.';
-            } else {
-                $warnings[] = 'Soubor neobsahuje časy, dobu trvání nelze spočítat.';
-            }
+            self::gpx_fallback_start($draft, $metaTs, $warnings);
         } else {
             $draft['started_at'] = self::timestamp_datetime($firstTs);
 
@@ -717,6 +826,24 @@ final class ActivityParser
         return $draft;
     }
 
+    /**
+     * GPX bez použitelných časů: vezmi <metadata><time> (jinak datum chybí).
+     *
+     * @param array<string, mixed> $draft
+     * @param array<int, string>   $warnings
+     */
+    private static function gpx_fallback_start(array &$draft, ?int $metaTs, array &$warnings): void
+    {
+        if ($metaTs !== null) {
+            $draft['started_at'] = self::timestamp_datetime($metaTs);
+            $warnings[]          = 'Trackpointy neobsahují čas, použit čas z <metadata>.';
+
+            return;
+        }
+
+        $warnings[] = 'Soubor neobsahuje časy, dobu trvání nelze spočítat.';
+    }
+
     // =================================================================
     // Výpočty ze trackpointů (společné pro TCX i GPX)
     // =================================================================
@@ -724,27 +851,40 @@ final class ActivityParser
     /**
      * Z trackpointů spočítá pohybový čas, výšky, zóny, splity a doplňkové údaje.
      *
+     * Pozor: nulová vzdálenost (rotoped, kardio) se bere jako „vzdálenost
+     * nezaznamenána“ – jinak by všechno vypadalo jako stání a pohybový čas
+     * by byl 0.
+     *
      * @param array<int, array<string, mixed>> $points
      * @return array<string, mixed>
      */
     private static function analyse(array $points, int $hrMax): array
     {
         $res = [
-            'started_at'       => null,
-            'duration_s'       => null,
-            'distance_m'       => null,
-            'moving_time_s'    => null,
-            'avg_hr'           => null,
-            'max_hr'           => null,
-            'avg_cadence'      => null,
-            'avg_power_w'      => null,
-            'max_power_w'      => null,
-            'avg_speed_mps'    => null,
-            'max_speed_mps'    => null,
-            'elevation_gain_m' => null,
-            'elevation_loss_m' => null,
-            'hr_zones'         => null,
-            'splits'           => [],
+            'started_at'        => null,
+            'ended_at'          => null,
+            'duration_s'        => null,
+            'distance_m'        => null,
+            'moving_time_s'     => null,
+            'avg_hr'            => null,
+            'max_hr'            => null,
+            'avg_cadence'       => null,
+            'max_cadence'       => null,
+            'avg_power_w'       => null,
+            'max_power_w'       => null,
+            'avg_speed_mps'     => null,
+            'max_speed_mps'     => null,
+            'elevation_gain_m'  => null,
+            'elevation_loss_m'  => null,
+            'min_elevation_m'   => null,
+            'max_elevation_m'   => null,
+            'avg_temperature_c' => null,
+            'min_temperature_c' => null,
+            'max_temperature_c' => null,
+            'has_position'      => false,
+            'has_distance'      => false,
+            'hr_zones'          => null,
+            'splits'            => [],
         ];
 
         $count = count($points);
@@ -759,9 +899,14 @@ final class ActivityParser
         $cum     = [];
         $running = 0.0;
         $hasCum  = false;
+        $hasPos  = false;
 
         for ($i = 0; $i < $count; $i++) {
             $point = $points[$i];
+
+            if ($point['lat'] !== null && $point['lon'] !== null) {
+                $hasPos = true;
+            }
 
             if ($point['dist'] !== null) {
                 $running = max($running, (float) $point['dist']);
@@ -793,8 +938,20 @@ final class ActivityParser
                 }
             }
 
-            $res['distance_m'] = $furthest;
+            // Nulová vzdálenost = hodinky ji nezaznamenaly (rotoped, kardio).
+            // Pak se z ní nesmí počítat pohyb ani rychlost – jinak by vyšlo
+            // "všechno je stání" a pohybový čas by byl 0.
+            if ($furthest < self::MIN_DISTANCE_M) {
+                $cum     = array_fill(0, $count, null);
+                $hasCum  = false;
+                $furthest = null;
+            }
+
+            $res['distance_m']   = $furthest;
+            $res['has_distance'] = $hasCum;
         }
+
+        $res['has_position'] = $hasPos;
 
         // --- časy ------------------------------------------------------
         $firstTs = null;
@@ -818,6 +975,10 @@ final class ActivityParser
             if ($lastTs !== null && $lastTs > $firstTs) {
                 $res['duration_s'] = $lastTs - $firstTs;
             }
+
+            if ($lastTs !== null) {
+                $res['ended_at'] = self::timestamp_datetime($lastTs);
+            }
         }
 
         // --- průchod dvojicemi bodů ------------------------------------
@@ -826,16 +987,23 @@ final class ActivityParser
         $gain        = 0.0;
         $loss        = 0.0;
         $eleSeen     = false;
-        $prevEle     = null;
+        $eleRef      = null;      // poslední započítaná výška (potlačení šumu)
+        $minEle      = null;
+        $maxEle      = null;
         $maxSpeed    = null;
         $hrSum       = 0;
         $hrCount     = 0;
         $hrPeak      = null;
         $cadSum      = 0;
         $cadCount    = 0;
+        $cadPeak     = null;
         $powerSum    = 0.0;
         $powerCount  = 0;
         $powerPeak   = null;
+        $tempSum     = 0.0;
+        $tempCount   = 0;
+        $tempMin     = null;
+        $tempMax     = null;
         $zones       = ['z1' => 0.0, 'z2' => 0.0, 'z3' => 0.0, 'z4' => 0.0, 'z5' => 0.0];
         $zonesKnown  = false;
 
@@ -851,6 +1019,7 @@ final class ActivityParser
             if ($point['cad'] !== null) {
                 $cadSum += $point['cad'];
                 $cadCount++;
+                $cadPeak = $cadPeak === null ? $point['cad'] : max($cadPeak, $point['cad']);
             }
 
             if ($point['power'] !== null) {
@@ -861,21 +1030,37 @@ final class ActivityParser
                     : max($powerPeak, (int) round((float) $point['power']));
             }
 
-            if ($point['ele'] !== null) {
-                if ($prevEle !== null) {
-                    $diff = (float) $point['ele'] - $prevEle;
+            $temp = $point['temp'] ?? null;
 
-                    // menší rozdíl = šum výškoměru (spec 5)
-                    if (abs($diff) >= self::ELEVATION_NOISE_M) {
-                        if ($diff > 0) {
-                            $gain += $diff;
-                        } else {
-                            $loss += -$diff;
-                        }
+            if ($temp !== null) {
+                $tempSum += (float) $temp;
+                $tempCount++;
+                $tempMin = $tempMin === null ? (float) $temp : min($tempMin, (float) $temp);
+                $tempMax = $tempMax === null ? (float) $temp : max($tempMax, (float) $temp);
+            }
+
+            if ($point['ele'] !== null) {
+                $ele = (float) $point['ele'];
+
+                // Výšky se sčítají proti poslední započítané hodnotě: změny
+                // menší než 1,5 m jsou jen šum výškoměru (spec 5). Proti
+                // sčítání dvojic to neztrací plynulá stoupání z malých kroků.
+                if ($eleRef === null) {
+                    $eleRef = $ele;
+                } else {
+                    $diff = $ele - $eleRef;
+
+                    if ($diff >= self::ELEVATION_NOISE_M) {
+                        $gain  += $diff;
+                        $eleRef = $ele;
+                    } elseif ($diff <= -self::ELEVATION_NOISE_M) {
+                        $loss  += -$diff;
+                        $eleRef = $ele;
                     }
                 }
 
-                $prevEle = (float) $point['ele'];
+                $minEle = $minEle === null ? $ele : min($minEle, $ele);
+                $maxEle = $maxEle === null ? $ele : max($maxEle, $ele);
                 $eleSeen = true;
             }
 
@@ -931,6 +1116,8 @@ final class ActivityParser
         if ($eleSeen) {
             $res['elevation_gain_m'] = (int) round($gain);
             $res['elevation_loss_m'] = (int) round($loss);
+            $res['min_elevation_m']  = $minEle === null ? null : round($minEle, 1);
+            $res['max_elevation_m']  = $maxEle === null ? null : round($maxEle, 1);
         }
 
         if ($hrCount > 0) {
@@ -940,6 +1127,13 @@ final class ActivityParser
 
         if ($cadCount > 0) {
             $res['avg_cadence'] = (int) round($cadSum / $cadCount);
+            $res['max_cadence'] = $cadPeak;
+        }
+
+        if ($tempCount > 0) {
+            $res['avg_temperature_c'] = round($tempSum / $tempCount, 1);
+            $res['min_temperature_c'] = $tempMin;
+            $res['max_temperature_c'] = $tempMax;
         }
 
         if ($powerCount > 0) {
@@ -967,6 +1161,7 @@ final class ActivityParser
 
     /**
      * Splity po 1 km (spec 7): čas průletu kilometru a průměrné HR v něm.
+     * Průměrné HR se počítá z bodů celého kilometru (ne jen z okolí průletu).
      *
      * @param array<int, array<string, mixed>> $points
      * @param array<int, float|null>           $cum
@@ -977,7 +1172,7 @@ final class ActivityParser
         $count  = count($points);
         $splits = [];
         $nextKm = 1;
-        $from   = 0;    // první index aktuálního kilometru (kvůli avg_hr)
+        $from   = 0;    // index, odkud začíná právě měřený kilometr (kvůli avg_hr)
 
         for ($i = 1; $i < $count; $i++) {
             if ($cum[$i] === null || $cum[$i - 1] === null) {
@@ -1007,10 +1202,9 @@ final class ActivityParser
                     ];
                 }
 
+                $from = $i;
                 $nextKm++;
             }
-
-            $from = $i;
         }
 
         return $splits;
@@ -1044,7 +1238,8 @@ final class ActivityParser
 
     /**
      * Sestaví výstupní pole: agregáty z <Lap> mají přednost, co chybí,
-     * dopočítá se z trackpointů (spec 2 a 3).
+     * dopočítá se z trackpointů (spec 2 a 3). Do raw_analysis_json se ukládají
+     * všechny souhrnné statistiky (bez trackpointů) pro pozdější zpracování.
      *
      * @param array<string, mixed> $draft
      * @param array<int, string>   $warnings
@@ -1071,7 +1266,23 @@ final class ActivityParser
         $avgHr    = self::first_not_null($draft['avg_hr'] ?? null, $stats['avg_hr']);
         $maxHr    = self::first_not_null($draft['max_hr'] ?? null, $stats['max_hr']);
         $cadence  = self::first_not_null($draft['cadence_lap'] ?? null, $stats['avg_cadence']);
+        $maxCad   = self::first_not_null($draft['max_cadence_lap'] ?? null, $stats['max_cadence']);
         $maxSpeed = self::first_not_null($draft['max_speed_mps'] ?? null, $stats['max_speed_mps']);
+
+        // pohybový čas nemůže být delší než celkový (trackpointy občas přetečou kola)
+        if ($moving !== null && $duration !== null && $moving > $duration) {
+            $moving = $duration;
+        }
+
+        // Bez vzdálenosti (rotoped, kardio) se pohyb z dat nepozná
+        if ($moving === null && $duration !== null && $duration > 0) {
+            $moving     = $duration;
+            $warnings[] = 'Pohybový čas nelze z dat určit, použit celkový čas.';
+        }
+
+        $stopped = ($duration !== null && $moving !== null && $duration > $moving)
+            ? $duration - $moving
+            : null;
 
         // průměrná rychlost = vzdálenost / celkový čas (spec 3)
         $avgSpeed = null;
@@ -1085,36 +1296,118 @@ final class ActivityParser
             $avgSpeed = $stats['avg_speed_mps'];
         }
 
+        $distanceInt = $distance === null ? null : (int) round((float) $distance);
+        $maxSpeedOut = $maxSpeed === null ? null : round((float) $maxSpeed, 2);
+        $pace        = ($avgSpeed !== null && $avgSpeed > 0) ? (int) round(1000 / $avgSpeed) : null;
+
         $zones  = $stats['hr_zones'];
         $splits = $stats['splits'];
+        $laps   = is_array($draft['laps'] ?? null) ? $draft['laps'] : [];
+
+        // Trackpointy bez vzdálenosti (bazén, trenažér) → splity aspoň z kol
+        if ($splits === [] && $laps !== []) {
+            $splits = self::splits_from_laps($laps);
+        }
 
         if ($zones === null && $points !== []) {
             $warnings[] = 'Soubor neobsahuje HR data, zóny nebudou spočítány.';
         }
 
+        $hint = self::sport_hint($draft['activity_type_raw'] ?? null, $draft, $distanceInt, $avgSpeed);
+
+        $endedAt = $stats['ended_at'];
+
+        if (!$endedAt instanceof DateTimeImmutable && $startedAt instanceof DateTimeImmutable && $duration !== null) {
+            $endedAt = $startedAt->modify('+' . $duration . ' seconds');
+        }
+
         $analysis = null;
 
-        if ($zones !== null || $splits !== []) {
-            $analysis = ['hr_zones' => $zones, 'splits' => $splits];
+        // JSON = všechny souhrnné statistiky (trackpointy se záměrně neukládají)
+        if ($zones !== null || $splits !== [] || $laps !== []) {
+            $analysis = [
+                'version'           => self::ANALYSIS_VERSION,
+                'source'            => [
+                    'format' => $format,
+                    'name'   => $draft['activity_name'] ?? null,
+                    'points' => count($points),
+                ],
+                'sport'             => [
+                    'raw'  => $draft['activity_type_raw'] ?? null,
+                    'hint' => $hint,
+                    'code' => null,     // doplní self::parse() po namapování
+                ],
+                'started_at'        => $startedAt instanceof DateTimeImmutable
+                    ? $startedAt->format(DateTimeInterface::ATOM)
+                    : null,
+                'ended_at'          => $endedAt instanceof DateTimeImmutable
+                    ? $endedAt->format(DateTimeInterface::ATOM)
+                    : null,
+                'duration_s'        => $duration,
+                'moving_time_s'     => $moving,
+                'stopped_time_s'    => $stopped,
+                'distance_m'        => $distanceInt,
+                'avg_speed_mps'     => $avgSpeed,
+                'max_speed_mps'     => $maxSpeedOut,
+                'avg_pace_s_per_km' => $pace,
+                'avg_hr'            => $avgHr,
+                'max_hr'            => $maxHr,
+                'hr_max_set'        => $hrMax,
+                'avg_cadence'       => $cadence,
+                'max_cadence'       => $maxCad,
+                'calories'          => $draft['calories'] ?? null,
+                'steps'             => $draft['steps'] ?? null,
+                'elevation'         => [
+                    'gain_m' => $stats['elevation_gain_m'],
+                    'loss_m' => $stats['elevation_loss_m'],
+                    'min_m'  => $stats['min_elevation_m'],
+                    'max_m'  => $stats['max_elevation_m'],
+                ],
+                'power'             => [
+                    'avg_w' => $stats['avg_power_w'],
+                    'max_w' => $stats['max_power_w'],
+                ],
+                'temperature'       => [
+                    'avg_c' => $stats['avg_temperature_c'],
+                    'min_c' => $stats['min_temperature_c'],
+                    'max_c' => $stats['max_temperature_c'],
+                ],
+                'data_presence'     => [
+                    'position'    => $stats['has_position'],
+                    'distance'    => $stats['has_distance'],
+                    'hr'          => $avgHr !== null,
+                    'cadence'     => $cadence !== null,
+                    'power'       => $stats['avg_power_w'] !== null,
+                    'elevation'   => $stats['elevation_gain_m'] !== null,
+                    'temperature' => $stats['avg_temperature_c'] !== null,
+                ],
+                'hr_zones'          => $zones,
+                'splits'            => $splits,
+                'laps'              => $laps,
+            ];
         }
 
         return [
             'source_format'      => $format,
             'activity_type_raw'  => $draft['activity_type_raw'] ?? null,
+            'sport_hint'         => $hint,
             'activity_type_code' => null,
+            'activity_name'      => $draft['activity_name'] ?? null,
             'started_at'         => $startedAt,
             'activity_date'      => $startedAt instanceof DateTimeImmutable
                 ? $startedAt->format('Y-m-d')
                 : null,
             'duration_s'         => $duration,
             'moving_time_s'      => $moving,
-            'distance_m'         => $distance === null ? null : (int) round((float) $distance),
+            'distance_m'         => $distanceInt,
             'avg_hr'             => $avgHr,
             'max_hr'             => $maxHr,
             'calories'           => $draft['calories'] ?? null,
             'avg_cadence'        => $cadence,
+            'max_cadence'        => $maxCad,
+            'steps'              => $draft['steps'] ?? null,
             'avg_speed_mps'      => $avgSpeed,
-            'max_speed_mps'      => $maxSpeed === null ? null : round((float) $maxSpeed, 2),
+            'max_speed_mps'      => $maxSpeedOut,
             'elevation_gain_m'   => $stats['elevation_gain_m'],
             'elevation_loss_m'   => $stats['elevation_loss_m'],
             'avg_power_w'        => $stats['avg_power_w'],
@@ -1122,6 +1415,96 @@ final class ActivityParser
             'raw_analysis_json'  => $analysis,
             'warnings'           => $warnings,
         ];
+    }
+
+    /**
+     * Splity z agregátů kol – pro soubory, kde trackpointy nemají vzdálenost
+     * (bazén, trenažér). Čas průletu kilometru se v rámci kola interpoluje
+     * lineárně, proto má takový split příznak 'estimated'.
+     *
+     * @param array<int, array<string, mixed>> $laps
+     * @return array<int, array<string, mixed>>
+     */
+    private static function splits_from_laps(array $laps): array
+    {
+        $splits  = [];
+        $cumDist = 0.0;
+        $cumTime = 0.0;
+        $nextKm  = 1;
+
+        foreach ($laps as $lap) {
+            $lapDist = (float) ($lap['distance_m'] ?? 0);
+            $lapTime = (float) ($lap['time_s'] ?? 0);
+
+            // kolo bez vzdálenosti (pauza, přechod) jen posune čas
+            if ($lapDist <= 0 || $lapTime <= 0) {
+                $cumTime += $lapTime;
+
+                continue;
+            }
+
+            while ($cumDist + $lapDist >= $nextKm * self::SPLIT_DISTANCE_M) {
+                $need  = $nextKm * self::SPLIT_DISTANCE_M - $cumDist;
+                $ratio = max(0.0, min(1.0, $need / $lapDist));
+
+                $splits[] = [
+                    'km'        => $nextKm,
+                    'time_s'    => (int) round($cumTime + $ratio * $lapTime),
+                    'avg_hr'    => $lap['avg_hr'] ?? null,
+                    'estimated' => true,
+                ];
+
+                $nextKm++;
+            }
+
+            $cumDist += $lapDist;
+            $cumTime += $lapTime;
+        }
+
+        return $splits;
+    }
+
+    /**
+     * Odhad sportu, když soubor neříká nic použitelného (TCX Sport="Other",
+     * GPX bez <type>). Vychází z tvaru dat:
+     *   záběry + vzdálenost           → Swimming (bazén)
+     *   záběry bez vzdálenosti        → Rowing (veslování)
+     *   žádná vzdálenost ani rychlost → IndoorCardio (kardio, posilovna)
+     *   rychlost ≥ 2 m/s              → Running
+     *   jinak                         → Walking
+     *
+     * @param array<string, mixed> $draft
+     */
+    private static function sport_hint(
+        ?string $raw,
+        array $draft,
+        ?int $distance,
+        ?float $avgSpeed
+    ): ?string {
+        $key = $raw === null ? '' : self::normalize_alias($raw);
+
+        // jasně pojmenovaný sport – není co odhadovat
+        if ($key !== '' && !in_array($key, self::VAGUE_SPORTS, true)) {
+            return null;
+        }
+
+        $steps = $draft['steps'] ?? null;
+        $dist  = (float) ($distance ?? 0);
+
+        if ($steps !== null && $dist > 0) {
+            return 'Swimming';
+        }
+
+        if ($steps !== null) {
+            return 'Rowing';
+        }
+
+        if ($avgSpeed === null || $avgSpeed <= 0) {
+            return 'IndoorCardio';
+        }
+
+        // běh vs. chůze rozhodne rychlost (kadenci mají oba)
+        return $avgSpeed >= 2.0 ? 'Running' : 'Walking';
     }
 
     // =================================================================

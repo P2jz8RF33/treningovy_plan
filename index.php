@@ -101,7 +101,7 @@ if ($userName === '') {
 
             <ul class="navbar-nav flex-row flex-wrap align-items-center gap-1" id="mainMenu">
 
-                <!-- rychlá akce: nová aktivita (fáze 2) – otevírá modal #addActivityModal;
+                <!-- rychlá akce: nová aktivita (fáze 2/4) – otevírá modal #addActivityModal;
                      na mobilu jen ikona, text „Přidat“ se schová -->
                 <li class="nav-item">
                     <button type="button" id="btnAddActivity"
@@ -440,10 +440,12 @@ if ($userName === '') {
 </div>
 
 <!--
-    modal nové aktivity (fáze 2) – markup drží index.php, logiku (otevření,
-    reset, dropzone overlay) má assets/js/modals/activity.js. Formulář je zatím
-    jen vizuální: parsování souboru i ukládání přijdou v dalších fázích, proto
-    „Uložit“ modal jen zavře s hláškou.
+    modal nové aktivity (fáze 2/4) – markup drží index.php, logiku (otevření,
+    reset, dropzone, parsování souboru, uložení) má assets/js/modals/activity.js.
+    Nahraný GPX/TCX se posílá na POST /api/activity_parse.php, který vrátí
+    summary z ActivityParseru – tím se vyplní formulář, banner a hlášky.
+    Uložení posílá summary do tabulky gpx_activities (vlastní GPX data, mimo
+    plánovač – nic se nepropisuje do tréninků).
 -->
 <div class="modal fade" id="addActivityModal" tabindex="-1" aria-labelledby="addActivityModalTitle" aria-hidden="true">
     <div class="modal-dialog modal-dialog-centered modal-lg modal-dialog-scrollable modal-fullscreen-md-down">
@@ -461,8 +463,14 @@ if ($userName === '') {
                     <span>Přetáhni sem GPX/TCX</span>
                 </div>
 
-                <!-- banner zdroje dat – prázdný, plní se až ve fázi 4 -->
+                <!-- banner zdroje dat – plní se po úspěšném parsování souboru -->
                 <div id="activitySourceBanner" class="alert alert-info d-none" role="status" style="display:none"></div>
+
+                <!-- chyba parseru (poškozený / nepodporovaný soubor) -->
+                <div id="activityParseError" class="alert alert-danger d-none" role="alert" style="display:none"></div>
+
+                <!-- hlášky parseru (víc sportů, chybějící HR…) – uživatel může pokračovat -->
+                <div id="activityParseWarnings" class="alert alert-warning d-none" role="alert" style="display:none"></div>
 
                 <form id="addActivityForm" novalidate>
                     <!-- povinné údaje -->
@@ -512,17 +520,17 @@ if ($userName === '') {
 
                     <p class="form-text mt-2 mb-2"><span class="req-star">*</span> povinný údaj</p>
 
-                    <!-- collapsible „Více údajů“ (bootstrap collapse, data API) -->
-                    <button type="button"
-                            class="btn btn-sm btn-light w-100 d-flex align-items-center justify-content-between"
-                            id="activityMoreBtn" data-bs-toggle="collapse" data-bs-target="#activityMoreFields"
-                            aria-expanded="false" aria-controls="activityMoreFields">
-                        <span><i class="bi bi-sliders"></i> Více údajů</span>
-                        <i class="bi bi-chevron-down" id="activityMoreIcon"></i>
-                    </button>
+                    <!-- další údaje – celý formulář je vidět hned (žádné schovávání),
+                         aby uživatel na první pohled poznal, co se z GPX/TCX vyplnilo -->
+                    <hr class="my-3">
+                    <div class="d-flex align-items-center gap-2 mb-2">
+                        <i class="bi bi-sliders"></i>
+                        <span class="small fw-semibold">Další údaje</span>
+                        <span class="small text-muted">– vyplní se z nahraného souboru, můžeš je upravit</span>
+                    </div>
 
-                    <div class="collapse" id="activityMoreFields">
-                        <div class="row g-3 mt-1">
+                    <div id="activityMoreFields">
+                        <div class="row g-3">
                             <div class="col-12 col-md-6">
                                 <label class="form-label" for="actStartedAt">Začátek</label>
                                 <input type="datetime-local" class="form-control" id="actStartedAt" name="started_at">
@@ -542,11 +550,8 @@ if ($userName === '') {
                             </div>
                             <div class="col-12 col-md-6">
                                 <label class="form-label" for="actCadence">Kadence</label>
-                                <div class="input-group">
-                                    <input type="number" class="form-control" id="actCadence" name="cadence"
-                                           min="0" max="300" step="1" placeholder="–">
-                                    <span class="input-group-text">ot/min</span>
-                                </div>
+                                <input type="number" class="form-control" id="actCadence" name="avg_cadence"
+                                       min="0" max="300" step="1" placeholder="–">
                             </div>
                             <div class="col-12 col-md-6">
                                 <label class="form-label" for="actElevGain">Převýšení +</label>
@@ -600,20 +605,23 @@ if ($userName === '') {
                     </div>
                 </form>
 
-                <!-- zdroj dat: dropzone info + výběr souboru (parsování až fáze 4) -->
+                <!-- zdroj dat: dropzone info + výběr souboru (soubor se hned parsuje) -->
                 <div class="activity-source mt-3">
                     <div class="d-flex align-items-center gap-2 mb-1">
                         <i class="bi bi-file-earmark-arrow-up"></i>
                         <span class="small fw-semibold">Zdroj dat</span>
                     </div>
-                    <p class="small text-muted mb-2">Přetáhni sem GPX/TCX, nebo vyplň formulář ručně.</p>
+                    <p class="small text-muted mb-2">
+                        Přetáhni sem GPX/TCX (nebo ho vyber tlačítkem) – formulář se vyplní sám.
+                        Soubor se nikam neukládá, jen se z něj přečtou hodnoty.
+                    </p>
                     <div class="d-flex flex-wrap align-items-center gap-2">
                         <button type="button" class="btn btn-sm btn-outline-primary" id="activityPickFileBtn">
                             <i class="bi bi-folder2-open"></i> Vybrat soubor
                         </button>
                         <span class="small text-muted text-truncate" id="activityFileName">žádný soubor</span>
                     </div>
-                    <input type="file" id="activityFileInput" class="d-none" accept=".gpx,.tcx">
+                    <input type="file" id="activityFileInput" class="d-none" accept=".gpx,.tcx,.xml">
                 </div>
             </div>
 

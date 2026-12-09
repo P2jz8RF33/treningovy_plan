@@ -1,0 +1,699 @@
+<?php
+/**
+ * API – GPX/TCX aktivity (tabulka gpx_activities).
+ *
+ * Vlastní, na plánovači nezávislá data: nic se nepropisuje do
+ * day_trainings ani day_training_items (GPX import je izolovaný).
+ *
+ * GET    ?month=YYYY-MM ... aktivity měsíce (kalendář „GPX data“)
+ * GET    ?from=Y-m-d&to=Y-m-d ... aktivity v rozsahu (oba parametry najednou)
+ * GET    ?id=N ... detail včetně raw_analysis_json
+ * GET    (bez parametrů) ... posledních 500 aktivit
+ * POST              ... nová aktivita (JSON)
+ * PUT    ?id=N      ... úprava aktivity (JSON, nahrazuje celý záznam)
+ * DELETE ?id=N      ... soft delete (is_deleted = 1)
+ *
+ * Vše je vázané na current_user_id(): cizí aktivita se chová jako 404.
+ *
+ * Kadence (avg_cadence) je jeden obecný údaj – podle sportu znamená
+ * kroky/min (běh, chůze) nebo záběry/min (plavání, veslování); API
+ * proto žádnou jednotku nevyžaduje ani neukládá.
+ */
+
+declare(strict_types=1);
+
+require_once __DIR__ . '/bootstrap.php';
+
+// Sloupce aktivity (bez raw JSON – ten se posílá jen u detailu, je velký)
+const ACTIVITY_COLUMNS = 'a.id, a.activity_date, a.started_at, a.ended_at, a.activity_name,
+                          a.sport_type_id, a.sport_raw, a.sport_hint,
+                          a.duration_s, a.moving_time_s, a.stopped_time_s, a.distance_m,
+                          a.avg_speed_mps, a.max_speed_mps,
+                          a.avg_hr, a.max_hr, a.avg_cadence,
+                          a.calories, a.steps,
+                          a.elevation_gain_m, a.elevation_loss_m,
+                          a.avg_power_w, a.max_power_w,
+                          a.analysis_version, a.created_at, a.updated_at,
+                          st.code AS sport_code, st.name AS sport_name, st.icon AS sport_icon';
+
+/** Dopočet sloupců pro detail (raw_analysis_json). */
+const ACTIVITY_RAW_COLUMNS = ', a.raw_analysis_json';
+
+/** Maximální počet aktivit v seznamu bez filtru. */
+const ACTIVITY_LIST_LIMIT = 500;
+
+$method = strtoupper((string) ($_SERVER['REQUEST_METHOD'] ?? 'GET'));
+require_method('GET', 'POST', 'PUT', 'DELETE');
+
+$userId = current_user_id();
+
+switch ($method) {
+    // -------------------------------------------------------------
+    // GET – detail / seznam aktivit
+    // -------------------------------------------------------------
+    case 'GET':
+        if (isset($_GET['id']) && $_GET['id'] !== '') {
+            $row = fetch_activity(require_activity_id(), $userId, true);
+
+            if ($row === null) {
+                json_err('Aktivita nenalezena.', 404);
+            }
+
+            json_ok($row);
+        }
+
+        [$from, $to] = activity_range_from_query();
+
+        $sql = 'SELECT ' . ACTIVITY_COLUMNS . '
+                  FROM gpx_activities a
+                  LEFT JOIN sport_types st ON st.id = a.sport_type_id
+                 WHERE a.user_id = :uid
+                   AND a.is_deleted = 0';
+
+        $params = ['uid' => $userId];
+
+        if ($from !== null) {
+            $sql .= ' AND a.activity_date BETWEEN :from AND :to';
+            $params['from'] = $from;
+            $params['to'] = $to;
+        }
+
+        $sql .= ' ORDER BY a.activity_date DESC, a.started_at DESC, a.id DESC';
+
+        if ($from === null) {
+            $sql .= ' LIMIT ' . ACTIVITY_LIST_LIMIT;
+        }
+
+        $stmt = db()->prepare($sql);
+        $stmt->execute($params);
+
+        json_ok(array_map('map_activity', $stmt->fetchAll()));
+
+    // -------------------------------------------------------------
+    // POST – nová aktivita
+    // -------------------------------------------------------------
+    case 'POST':
+        check_csrf();
+
+        $data = validate_activity_input(json_body());
+
+        $stmt = db()->prepare(
+            'INSERT INTO gpx_activities
+                (user_id, activity_date, started_at, ended_at, activity_name,
+                 sport_type_id, sport_raw, sport_hint,
+                 duration_s, moving_time_s, stopped_time_s, distance_m,
+                 avg_speed_mps, max_speed_mps, avg_hr, max_hr, avg_cadence,
+                 calories, steps, elevation_gain_m, elevation_loss_m,
+                 avg_power_w, max_power_w, analysis_version, raw_analysis_json,
+                 is_deleted, created_at, updated_at)
+             VALUES
+                (:uid, :date, :started, :ended, :name,
+                 :sport, :sport_raw, :sport_hint,
+                 :duration, :moving, :stopped, :distance,
+                 :avg_speed, :max_speed, :avg_hr, :max_hr, :cadence,
+                 :calories, :steps, :gain, :loss,
+                 :avg_power, :max_power, :analysis_version, :raw_json,
+                 0, NOW(), NOW())'
+        );
+
+        $stmt->execute(activity_params($data, $userId));
+
+        json_ok(fetch_activity((int) db()->lastInsertId(), $userId, true));
+
+    // -------------------------------------------------------------
+    // PUT – úprava aktivity
+    // -------------------------------------------------------------
+    case 'PUT':
+        check_csrf();
+
+        $id = require_activity_id();
+
+        if (fetch_activity($id, $userId) === null) {
+            json_err('Aktivita nenalezena.', 404);
+        }
+
+        $data = validate_activity_input(json_body());
+
+        $stmt = db()->prepare(
+            'UPDATE gpx_activities
+                SET activity_date     = :date,
+                    started_at        = :started,
+                    ended_at          = :ended,
+                    activity_name     = :name,
+                    sport_type_id     = :sport,
+                    sport_raw         = :sport_raw,
+                    sport_hint        = :sport_hint,
+                    duration_s        = :duration,
+                    moving_time_s     = :moving,
+                    stopped_time_s    = :stopped,
+                    distance_m        = :distance,
+                    avg_speed_mps     = :avg_speed,
+                    max_speed_mps     = :max_speed,
+                    avg_hr            = :avg_hr,
+                    max_hr            = :max_hr,
+                    avg_cadence       = :cadence,
+                    calories          = :calories,
+                    steps             = :steps,
+                    elevation_gain_m  = :gain,
+                    elevation_loss_m  = :loss,
+                    avg_power_w       = :avg_power,
+                    max_power_w       = :max_power,
+                    analysis_version  = :analysis_version,
+                    raw_analysis_json = :raw_json,
+                    updated_at        = NOW()
+              WHERE id = :id
+                AND user_id = :uid
+                AND is_deleted = 0'
+        );
+
+        $stmt->execute(activity_params($data, $userId) + ['id' => $id]);
+
+        json_ok(fetch_activity($id, $userId, true));
+
+    // -------------------------------------------------------------
+    // DELETE – soft delete
+    // -------------------------------------------------------------
+    case 'DELETE':
+        check_csrf();
+
+        $id = require_activity_id();
+
+        if (fetch_activity($id, $userId) === null) {
+            json_err('Aktivita nenalezena.', 404);
+        }
+
+        $stmt = db()->prepare(
+            'UPDATE gpx_activities
+                SET is_deleted = 1,
+                    updated_at = NOW()
+              WHERE id = :id
+                AND user_id = :uid
+                AND is_deleted = 0'
+        );
+
+        $stmt->execute(['id' => $id, 'uid' => $userId]);
+
+        json_ok(['id' => $id, 'is_deleted' => 1]);
+}
+
+// =================================================================
+// Pomocné funkce – čtení
+// =================================================================
+
+/**
+ * Převede řádek z DB na výstup pro klienta (inty jako inty, NULL jako null).
+ *
+ * @param array<string, mixed> $row
+ * @param bool $withRaw připojit i raw_analysis_json (detail)
+ * @return array<string, mixed>
+ */
+function map_activity(array $row, bool $withRaw = false): array
+{
+    $out = [
+        'id'               => (int) $row['id'],
+        'activity_date'    => (string) $row['activity_date'],
+        'started_at'       => text_or_null($row['started_at']),
+        'ended_at'         => text_or_null($row['ended_at']),
+        'activity_name'    => text_or_null($row['activity_name']),
+        'sport_type_id'    => int_or_null($row['sport_type_id']),
+        'sport_raw'        => text_or_null($row['sport_raw']),
+        'sport_hint'       => text_or_null($row['sport_hint']),
+        'sport_code'       => text_or_null($row['sport_code']),
+        'sport_name'       => text_or_null($row['sport_name']),
+        'sport_icon'       => text_or_null($row['sport_icon']),
+        'duration_s'       => (int) $row['duration_s'],
+        'moving_time_s'    => int_or_null($row['moving_time_s']),
+        'stopped_time_s'   => int_or_null($row['stopped_time_s']),
+        'distance_m'       => int_or_null($row['distance_m']),
+        'avg_speed_mps'    => float_or_null($row['avg_speed_mps']),
+        'max_speed_mps'    => float_or_null($row['max_speed_mps']),
+        'avg_hr'           => int_or_null($row['avg_hr']),
+        'max_hr'           => int_or_null($row['max_hr']),
+        'avg_cadence'      => int_or_null($row['avg_cadence']),
+        'calories'         => int_or_null($row['calories']),
+        'steps'            => int_or_null($row['steps']),
+        'elevation_gain_m' => int_or_null($row['elevation_gain_m']),
+        'elevation_loss_m' => int_or_null($row['elevation_loss_m']),
+        'avg_power_w'      => int_or_null($row['avg_power_w']),
+        'max_power_w'      => int_or_null($row['max_power_w']),
+        'analysis_version' => int_or_null($row['analysis_version']),
+        'created_at'       => text_or_null($row['created_at']),
+        'updated_at'       => text_or_null($row['updated_at']),
+    ];
+
+    if ($withRaw) {
+        $decoded = null;
+
+        if ($row['raw_analysis_json'] !== null && $row['raw_analysis_json'] !== '') {
+            $decoded = json_decode((string) $row['raw_analysis_json'], true);
+        }
+
+        $out['raw_analysis_json'] = is_array($decoded) ? $decoded : null;
+    }
+
+    return $out;
+}
+
+/**
+ * Načte jednu aktivitu uživatele (jen nesmazanou) nebo null.
+ *
+ * @return array<string, mixed>|null
+ */
+function fetch_activity(int $id, int $userId, bool $withRaw = false): ?array
+{
+    $stmt = db()->prepare(
+        'SELECT ' . ACTIVITY_COLUMNS . ($withRaw ? ACTIVITY_RAW_COLUMNS : '') . '
+           FROM gpx_activities a
+           LEFT JOIN sport_types st ON st.id = a.sport_type_id
+          WHERE a.id = :id
+            AND a.user_id = :uid
+            AND a.is_deleted = 0'
+    );
+
+    $stmt->execute(['id' => $id, 'uid' => $userId]);
+
+    $row = $stmt->fetch();
+
+    return $row === false ? null : map_activity($row, $withRaw);
+}
+
+/**
+ * Rozsah dat z query stringu:
+ *   ?month=YYYY-MM  -> celý měsíc
+ *   ?from=&to=      -> vlastní rozsah (oba, nebo žádný)
+ *
+ * @return array{0: ?string, 1: ?string} [from, to] nebo [null, null]
+ */
+function activity_range_from_query(): array
+{
+    $month = $_GET['month'] ?? null;
+
+    if ($month !== null && $month !== '') {
+        $raw = is_scalar($month) ? trim((string) $month) : '';
+
+        if (preg_match('/^(\d{4})-(\d{2})$/', $raw, $m) !== 1
+            || (int) $m[2] < 1 || (int) $m[2] > 12
+            || (int) $m[1] < 1900 || (int) $m[1] > 2999) {
+            json_err('Neplatný měsíc (očekává se RRRR-MM).', 400);
+        }
+
+        $from = new DateTimeImmutable($raw . '-01');
+
+        return [$from->format('Y-m-d'), $from->format('Y-m-t')];
+    }
+
+    $from = $_GET['from'] ?? null;
+    $to   = $_GET['to'] ?? null;
+
+    if (($from === null || $from === '') && ($to === null || $to === '')) {
+        return [null, null];
+    }
+
+    $fromDate = opt_date(['from' => $from], 'from', 'Datum od');
+    $toDate   = opt_date(['to' => $to], 'to', 'Datum do');
+
+    if ($fromDate === null || $toDate === null) {
+        json_err('Zadej oba parametry from i to (RRRR-MM-DD).', 400);
+    }
+
+    if ($fromDate > $toDate) {
+        json_err('Datum od musí být menší nebo rovno datu do.', 400);
+    }
+
+    return [$fromDate, $toDate];
+}
+
+/**
+ * Přečte a ověří ?id=N z URL.
+ */
+function require_activity_id(): int
+{
+    $id = filter_var(
+        $_GET['id'] ?? null,
+        FILTER_VALIDATE_INT,
+        ['options' => ['min_range' => 1]]
+    );
+
+    if ($id === false) {
+        json_err('Chybí nebo je neplatné id.', 400);
+    }
+
+    return (int) $id;
+}
+
+// =================================================================
+// Pomocné funkce – validace
+// =================================================================
+
+/**
+ * Nepovinné celé číslo v rozsahu (null / "" -> null).
+ *
+ * @param array<string, mixed> $input
+ */
+function opt_int(array $input, string $key, string $label, int $min, int $max): ?int
+{
+    $value = $input[$key] ?? null;
+
+    if ($value === null || $value === '') {
+        return null;
+    }
+
+    if (is_bool($value) || !is_scalar($value) || preg_match('/^-?\d+$/', trim((string) $value)) !== 1) {
+        json_err($label . ' musí být celé číslo.', 400);
+    }
+
+    $int = (int) trim((string) $value);
+
+    if ($int < $min || $int > $max) {
+        json_err($label . ' musí být v rozsahu ' . $min . ' až ' . $max . '.', 400);
+    }
+
+    return $int;
+}
+
+/**
+ * Povinné celé číslo v rozsahu.
+ *
+ * @param array<string, mixed> $input
+ */
+function require_int(array $input, string $key, string $label, int $min, int $max): int
+{
+    $value = opt_int($input, $key, $label, $min, $max);
+
+    if ($value === null) {
+        json_err($label . ' je povinný údaj.', 400);
+    }
+
+    return $value;
+}
+
+/**
+ * Nepovinné desetinné číslo v rozsahu (zaokrouhlí na $decimals).
+ *
+ * @param array<string, mixed> $input
+ */
+function opt_number(array $input, string $key, string $label, float $min, float $max, int $decimals = 3): ?float
+{
+    $value = $input[$key] ?? null;
+
+    if ($value === null || $value === '') {
+        return null;
+    }
+
+    if (is_bool($value) || !is_scalar($value) || !is_numeric(trim((string) $value))) {
+        json_err($label . ' musí být číslo.', 400);
+    }
+
+    $num = (float) trim((string) $value);
+
+    if (!is_finite($num) || $num < $min || $num > $max) {
+        json_err($label . ' musí být v rozsahu ' . $min . ' až ' . $max . '.', 400);
+    }
+
+    return round($num, $decimals);
+}
+
+/**
+ * Nepovinné datum RRRR-MM-DD (null / "" -> null).
+ *
+ * @param array<string, mixed> $input
+ */
+function opt_date(array $input, string $key, string $label): ?string
+{
+    $value = $input[$key] ?? null;
+
+    if ($value === null || $value === '') {
+        return null;
+    }
+
+    $raw = is_scalar($value) ? trim((string) $value) : '';
+
+    if (preg_match('/^(\d{4})-(\d{2})-(\d{2})$/', $raw, $m) !== 1
+        || !checkdate((int) $m[2], (int) $m[3], (int) $m[1])) {
+        json_err($label . ' musí být platné datum ve formátu RRRR-MM-DD.', 400);
+    }
+
+    return $raw;
+}
+
+/**
+ * Nepovinné datum a čas (RRRR-MM-DD HH:MM[:SS] i s „T“) -> "Y-m-d H:i:s".
+ *
+ * @param array<string, mixed> $input
+ */
+function opt_datetime(array $input, string $key, string $label): ?string
+{
+    $value = $input[$key] ?? null;
+
+    if ($value === null || $value === '') {
+        return null;
+    }
+
+    $raw = is_scalar($value) ? trim((string) $value) : '';
+
+    if (preg_match('/^(\d{4})-(\d{2})-(\d{2})(?:[T ](\d{2}):(\d{2})(?::(\d{2}))?)?$/', $raw, $m) !== 1
+        || !checkdate((int) $m[2], (int) $m[3], (int) $m[1])) {
+        json_err($label . ' musí být platné datum a čas (RRRR-MM-DD HH:MM).', 400);
+    }
+
+    $hour   = (int) ($m[4] ?? 0);
+    $minute = (int) ($m[5] ?? 0);
+    $second = (int) ($m[6] ?? 0);
+
+    if ($hour > 23 || $minute > 59 || $second > 59) {
+        json_err($label . ' musí být platné datum a čas (RRRR-MM-DD HH:MM).', 400);
+    }
+
+    return sprintf('%s-%s-%s %02d:%02d:%02d', $m[1], $m[2], $m[3], $hour, $minute, $second);
+}
+
+/**
+ * Nepovinný text (trim, max. $max znaků, "" -> null).
+ *
+ * @param array<string, mixed> $input
+ */
+function opt_text(array $input, string $key, string $label, int $max): ?string
+{
+    $value = $input[$key] ?? null;
+
+    if ($value === null || $value === '') {
+        return null;
+    }
+
+    if (is_bool($value) || !is_scalar($value)) {
+        json_err($label . ' musí být text.', 400);
+    }
+
+    $text = trim((string) $value);
+
+    if ($text === '') {
+        return null;
+    }
+
+    if (mb_strlen($text, 'UTF-8') > $max) {
+        json_err($label . ' může mít nejvýše ' . $max . ' znaků.', 400);
+    }
+
+    return $text;
+}
+
+/**
+ * Nepovinný raw_analysis_json: pole/objekt i JSON string -> normalizovaný JSON string.
+ *
+ * @param array<string, mixed> $input
+ */
+function opt_raw_json(array $input): ?string
+{
+    $value = $input['raw_analysis_json'] ?? null;
+
+    if ($value === null || $value === '') {
+        return null;
+    }
+
+    if (is_string($value)) {
+        $value = json_decode($value, true);
+
+        if (!is_array($value)) {
+            json_err('raw_analysis_json musí být platný JSON.', 400);
+        }
+    }
+
+    if (!is_array($value)) {
+        json_err('raw_analysis_json musí být pole nebo objekt.', 400);
+    }
+
+    $json = json_encode($value, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+
+    if ($json === false) {
+        json_err('raw_analysis_json se nepodařilo převést na JSON.', 400);
+    }
+
+    if (strlen($json) > 2000000) {
+        json_err('raw_analysis_json je příliš velký (max 2 MB).', 400);
+    }
+
+    return $json;
+}
+
+/**
+ * Sport musí existovat v číselníku (stejná pravidla jako u jednotek).
+ */
+function require_sport(int $sportTypeId): int
+{
+    $stmt = db()->prepare('SELECT 1 FROM sport_types WHERE id = ?');
+    $stmt->execute([$sportTypeId]);
+
+    if ($stmt->fetchColumn() === false) {
+        json_err('Vybraný sport neexistuje.', 400);
+    }
+
+    return $sportTypeId;
+}
+
+/**
+ * Zvaliduje vstup z JSON těla a vrátí ho v jednotné podobě.
+ *
+ * @param array<string, mixed> $input
+ * @return array<string, mixed>
+ */
+function validate_activity_input(array $input): array
+{
+    $startedAt = opt_datetime($input, 'started_at', 'Začátek');
+    $date      = opt_date($input, 'activity_date', 'Datum');
+
+    // datum se dá odvodit ze začátku (parser ho má jen v started_at)
+    if ($date === null && $startedAt !== null) {
+        $date = substr($startedAt, 0, 10);
+    }
+
+    if ($date === null) {
+        json_err('Datum aktivity je povinný údaj.', 400);
+    }
+
+    $duration = require_int($input, 'duration_s', 'Čas', 1, 604800);
+    $moving   = opt_int($input, 'moving_time_s', 'Aktivní čas', 0, 604800);
+
+    // aktivní čas nikdy nepřesáhne celkový čas (stejná invarianta jako v parseru)
+    if ($moving !== null && $moving > $duration) {
+        $moving = $duration;
+    }
+
+    $stopped = ($moving === null)
+        ? opt_int($input, 'stopped_time_s', 'Doba stání', 0, 604800)
+        : max(0, $duration - $moving);
+
+    $avgHr = opt_int($input, 'avg_hr', 'Průměrné HR', 0, 300);
+    $maxHr = opt_int($input, 'max_hr', 'Max HR', 0, 300);
+
+    if ($avgHr !== null && $maxHr !== null && $maxHr < $avgHr) {
+        json_err('Max HR nemůže být menší než průměrné HR.', 400);
+    }
+
+    $avgPower = opt_int($input, 'avg_power_w', 'Průměrný výkon', 0, 3000);
+    $maxPower = opt_int($input, 'max_power_w', 'Max výkon', 0, 3000);
+
+    if ($avgPower !== null && $maxPower !== null && $maxPower < $avgPower) {
+        json_err('Max výkon nemůže být menší než průměrný výkon.', 400);
+    }
+
+    $avgSpeed = opt_number($input, 'avg_speed_mps', 'Průměrná rychlost', 0, 100);
+    $maxSpeed = opt_number($input, 'max_speed_mps', 'Max rychlost', 0, 100);
+
+    if ($avgSpeed !== null && $maxSpeed !== null && $maxSpeed < $avgSpeed) {
+        json_err('Max rychlost nemůže být menší než průměrná.', 400);
+    }
+
+    $endedAt = opt_datetime($input, 'ended_at', 'Konec');
+
+    if ($endedAt === null && $startedAt !== null) {
+        $endedAt = (new DateTimeImmutable($startedAt))
+            ->modify('+' . $duration . ' seconds')
+            ->format('Y-m-d H:i:s');
+    }
+
+    return [
+        'activity_date'     => $date,
+        'started_at'        => $startedAt,
+        'ended_at'          => $endedAt,
+        'activity_name'     => opt_text($input, 'activity_name', 'Název', 100),
+        'sport_type_id'     => require_sport(require_int($input, 'sport_type_id', 'Sport', 1, PHP_INT_MAX)),
+        'sport_raw'         => opt_text($input, 'sport_raw', 'Sport ze souboru', 50),
+        'sport_hint'        => opt_text($input, 'sport_hint', 'Odhad sportu', 50),
+        'duration_s'        => $duration,
+        'moving_time_s'     => $moving,
+        'stopped_time_s'    => $stopped,
+        'distance_m'        => opt_int($input, 'distance_m', 'Vzdálenost', 0, 2000000),
+        'avg_speed_mps'     => $avgSpeed,
+        'max_speed_mps'     => $maxSpeed,
+        'avg_hr'            => $avgHr,
+        'max_hr'            => $maxHr,
+        'avg_cadence'       => opt_int($input, 'avg_cadence', 'Kadence', 0, 300),
+        'calories'          => opt_int($input, 'calories', 'Kalorie', 0, 30000),
+        'steps'             => opt_int($input, 'steps', 'Kroky', 0, 300000),
+        'elevation_gain_m'  => opt_int($input, 'elevation_gain_m', 'Převýšení +', 0, 30000),
+        'elevation_loss_m'  => opt_int($input, 'elevation_loss_m', 'Převýšení −', 0, 30000),
+        'avg_power_w'       => $avgPower,
+        'max_power_w'       => $maxPower,
+        'analysis_version'  => opt_int($input, 'analysis_version', 'Verze analýzy', 1, 32767),
+        'raw_analysis_json' => opt_raw_json($input),
+    ];
+}
+
+/**
+ * Pojmenované parametry pro INSERT i UPDATE.
+ *
+ * @param array<string, mixed> $data výstup validate_activity_input()
+ * @return array<string, mixed>
+ */
+function activity_params(array $data, int $userId): array
+{
+    return [
+        'uid'              => $userId,
+        'date'             => $data['activity_date'],
+        'started'          => $data['started_at'],
+        'ended'            => $data['ended_at'],
+        'name'             => $data['activity_name'],
+        'sport'            => $data['sport_type_id'],
+        'sport_raw'        => $data['sport_raw'],
+        'sport_hint'       => $data['sport_hint'],
+        'duration'         => $data['duration_s'],
+        'moving'           => $data['moving_time_s'],
+        'stopped'          => $data['stopped_time_s'],
+        'distance'         => $data['distance_m'],
+        'avg_speed'        => $data['avg_speed_mps'],
+        'max_speed'        => $data['max_speed_mps'],
+        'avg_hr'           => $data['avg_hr'],
+        'max_hr'           => $data['max_hr'],
+        'cadence'          => $data['avg_cadence'],
+        'calories'         => $data['calories'],
+        'steps'            => $data['steps'],
+        'gain'             => $data['elevation_gain_m'],
+        'loss'             => $data['elevation_loss_m'],
+        'avg_power'        => $data['avg_power_w'],
+        'max_power'        => $data['max_power_w'],
+        'analysis_version' => $data['analysis_version'],
+        'raw_json'         => $data['raw_analysis_json'],
+    ];
+}
+
+// =================================================================
+// Pomocné funkce – mapování skalárů
+// =================================================================
+
+/** @param mixed $value */
+function int_or_null($value): ?int
+{
+    return ($value === null || $value === '') ? null : (int) $value;
+}
+
+/** @param mixed $value */
+function float_or_null($value): ?float
+{
+    return ($value === null || $value === '') ? null : (float) $value;
+}
+
+/** @param mixed $value */
+function text_or_null($value): ?string
+{
+    return ($value === null || $value === '') ? null : (string) $value;
+}
