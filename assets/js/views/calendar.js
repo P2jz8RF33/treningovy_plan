@@ -23,8 +23,9 @@
  *
  * Stavy buňky (barvy podle zadání, fáze 22): `none` (žádný trénink -> bílá),
  * `missed` (den už je tady nebo v minulosti a není splněn ANI JEDEN trénink ->
- * červená), `trained` (aspoň jeden trénink je splněn -> žlutá) a `planned`
- * (naplánováno do budoucna, zatím nic splněno -> bílá).
+ * červená), `trained` (splněn jen někdo z tréninků dne -> žlutá), `done`
+ * (splněny VŠECHNY tréninky dne -> zelená) a `planned` (naplánováno do
+ * budoucna, zatím nic splněno -> bílá).
  *
  * Názvy sportů k ikonám bere tooltip z číselníku GET /api/sport_types.php.
  *
@@ -69,11 +70,13 @@ const Calendar = {
      * Stavy buňky -> CSS třídy. Vlastní `is-*` třídy nesou sémantiku (a testují se),
      * bootstrap utility drží konvenci zadání (bg-*-subtle / border-*).
      *
-     * - `trained` = aspoň jeden trénink dne splněn -> žlutá
+     * - `done`    = splněny všechny tréninky dne -> zelená
+     * - `trained` = splněn jen někdo z tréninků dne -> žlutá
      * - `planned` = do budoucna a nic splněno -> bílá
      * - `missed`  = den už je tady / v minulosti a nic splněno -> červená
      */
     STATE_CLASSES: {
+        done: ['is-done', 'bg-success-subtle', 'border-success'],
         trained: ['is-trained', 'bg-warning-subtle', 'border-warning'],
         planned: ['is-planned', 'bg-white'],
         missed: ['is-missed', 'bg-danger-subtle', 'border-danger']
@@ -548,7 +551,7 @@ const Calendar = {
             cell.setAttribute('aria-current', 'date');
         }
 
-        // barva buňky podle stavu (žlutá / červená, naplánovaná bílá, jinak neutrální)
+        // barva buňky podle stavu (zelená / žlutá / červená, naplánovaná bílá)
         (this.STATE_CLASSES[state] || []).forEach((cls) => cell.classList.add(cls));
 
         const number = document.createElement('span');
@@ -578,25 +581,32 @@ const Calendar = {
      * Stav buňky podle tréninků dne (barvy podle zadání, fáze 22).
      *
      * - `none`    žádný trénink -> neutrální bílá
-     * - `trained` aspoň jeden is_completed -> žlutá (platí i pro budoucí den,
-     *             kde uživatel trénink předčasně odškrtl)
+     * - `done`    všechny tréninky dne is_completed -> zelená (platí i pro
+     *             budoucí den, kde uživatel tréninky předčasně odškrtl)
+     * - `trained` aspoň jeden, ale ne všechny is_completed -> žlutá
      * - `planned` nic nesplněno a den ještě nepřišel -> bílá (jen naplánováno)
      * - `missed`  nic nesplněno a den už je tady nebo v minulosti -> červená
      *
      * Pořadí podmínek drží zadání: „žádný odtrénovaný = červená, aspoň jeden =
-     * žlutá, naplánované do budoucna = bílá“. Dnešek se do budoucna nepočítá
-     * (proto ostré `>`), takže dnešní den bez splněného tréninku svítí červeně.
+     * žlutá, všechny = zelená, naplánované do budoucna = bílá“. Dnešek se do
+     * budoucna nepočítá (proto ostré `>`), takže dnešní den bez splněného
+     * tréninku svítí červeně.
      *
      * @param {{trainings: Array}|null} bucket
      * @param {string} value    datum buňky (YYYY-MM-DD)
      * @param {string} todayIso dnešní datum (YYYY-MM-DD)
-     * @returns {string} none|trained|planned|missed
+     * @returns {string} none|done|trained|planned|missed
      */
     dayState(bucket, value, todayIso) {
         const trainings = (bucket && Array.isArray(bucket.trainings)) ? bucket.trainings : [];
 
         if (!trainings.length) {
             return 'none';
+        }
+
+        // všechny tréninky dne splněné -> zelená
+        if (trainings.every((t) => this.isCompleted(t))) {
+            return 'done';
         }
 
         // aspoň jeden odtrénovaný trénink -> žlutá
