@@ -2,7 +2,7 @@
  * App – start aplikace, hash router a navbar s plány.
  * Routy: #/kalendar (default), #/treninky, #/stats, #/gpx_data, #/gpx_stats
  *
- * Navbar (fáze 18) je rozdělený na tři zóny: vlevo značka, uprostřed výběr
+ * Navbar (fáze 18)   je rozdělený na tři zóny: vlevo značka, uprostřed výběr
  * aktuálního plánu, vpravo tři dropdowny (Akce plánu / Zobrazení / Uživatel)
  * + rychlé tlačítko „+“ pro nový plán. Všechny handlery visí na ID, takže
  * přeskládání navbaru JS nijak nemění:
