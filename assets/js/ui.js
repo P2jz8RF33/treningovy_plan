@@ -425,5 +425,261 @@ const Ui = {
         cell.appendChild(number);
 
         return cell;
+    },
+
+    /* ---------------- HR zóny (sdílený 100% bar) ---------------- */
+
+    /**
+     * Barvy HR zón Z1–Z5. Jediné místo, kde se barvy zón definují – kreslí
+     * z nich měsíční statistiky GPX i detail aktivity, takže se nemůžou rozejít.
+     * Pořadí odpovídá sloupcům hr1_s…hr5_s (a config.php → HR_ZONES).
+     */
+    ZONE_COLORS: ['#6c757d', '#198754', '#ffc107', '#dc3545', '#212529'],
+
+    /** Klíče zón tak, jak je používá parser (hr1_s…hr5_s / hr_zones.z1…z5). */
+    ZONE_KEYS: ['z1', 'z2', 'z3', 'z4', 'z5'],
+
+    /**
+     * Meze zón z config.php. index.php je vkládá jako window.APP_HR_BANDS
+     * (ActivityParser::hr_zone_bands()), takže popisky v UI ukazují stejná
+     * pásma, se kterými počítá parser. Prázdné pole = popisky jen „Z1“…„Z5“.
+     */
+    hrBands() {
+        const bands = (typeof window !== 'undefined' && Array.isArray(window.APP_HR_BANDS))
+            ? window.APP_HR_BANDS
+            : [];
+
+        return bands.slice(0, 5);
+    },
+
+    /** Popisek zóny: „Z1 – zahřátí“. */
+    zoneLabel(index) {
+        const band = this.hrBands()[index] || null;
+        const label = 'Z' + (index + 1);
+
+        return (band && band.name) ? label + ' – ' + band.name : label;
+    },
+
+    /** Rozsah zóny v bpm: „do 101 bpm“ / „102–118 bpm“ / „153 bpm a výš“. */
+    zoneRange(index) {
+        const band = this.hrBands()[index] || null;
+
+        if (!band) {
+            return '';
+        }
+
+        if (band.from === null && band.to !== null) {
+            return 'do ' + (band.to - 1) + ' bpm';
+        }
+
+        if (band.from !== null && band.to === null) {
+            return band.from + ' bpm a výš';
+        }
+
+        if (band.from !== null && band.to !== null) {
+            return band.from + '–' + (band.to - 1) + ' bpm';
+        }
+
+        return '';
+    },
+
+    /**
+     * Horizontální 100% bar HR zón.
+     *
+     * Šířka segmentu = podíl času zóny na součtu všech zón; poslednímu
+     * nenulovému segmentu se doplní zbytek do 100 %, takže součet dá vždy
+     * přesně 100 % (žádné 99 % / 101 % ze zaokrouhlení).
+     *
+     * @param {Array<number|null>} zones sekundy v Z1…Z5 (null = nezadáno)
+     * @param {{showLegend?: boolean}} [options]
+     * @returns {HTMLElement|null} null = žádná data (všechny zóny 0 / null)
+     */
+    buildZoneBar(zones, options) {
+        const opts = options || {};
+        const values = this.ZONE_KEYS.map((key, index) => Math.max(0, Math.floor(Number((zones || [])[index]) || 0)));
+        const total = values.reduce((sum, value) => sum + value, 0);
+
+        if (total <= 0) {
+            return null;
+        }
+
+        const wrap = document.createElement('div');
+        wrap.className = 'zone-bar-wrap';
+        wrap.setAttribute('data-zone-total', String(total));
+
+        const bar = document.createElement('div');
+        bar.className = 'zone-bar';
+        bar.setAttribute('role', 'img');
+        bar.setAttribute('aria-label', 'Rozložení času v HR zónách');
+
+        const lastIndex = values.reduce((last, value, index) => (value > 0 ? index : last), -1);
+        const percents = [];
+        let used = 0;
+
+        values.forEach((value, index) => {
+            if (value <= 0) {
+                percents.push(0);
+                return;
+            }
+
+            const percent = (index === lastIndex)
+                ? Math.max(0, Math.round((100 - used) * 100) / 100)
+                : Math.round((value / total) * 10000) / 100;
+
+            used += percent;
+            percents.push(percent);
+
+            const segment = document.createElement('div');
+            segment.className = 'zone-segment';
+            segment.style.width = percent + '%';
+            segment.style.backgroundColor = this.ZONE_COLORS[index] || '#6c757d';
+            segment.setAttribute('data-zone', this.ZONE_KEYS[index]);
+            segment.setAttribute('data-percent', String(percent));
+            segment.setAttribute('title', this.zoneLabel(index) + ': ' + this.fmtTime(value) + ' (' + Math.round(percent) + ' %)');
+
+            // žlutá zóna je světlá – bílý text by nebyl čitelný
+            if (index === 2) {
+                segment.classList.add('is-light');
+            }
+
+            if (percent >= 8) {
+                segment.textContent = Math.round(percent) + ' %';
+            }
+
+            bar.appendChild(segment);
+        });
+
+        wrap.appendChild(bar);
+
+        if (opts.showLegend !== false) {
+            wrap.appendChild(this.buildZoneLegend(values, total));
+        }
+
+        wrap.zonePercents = percents;
+        wrap.zoneTotal = total;
+
+        return wrap;
+    },
+
+    /** Legenda pod barem: barevná tečka + zóna + čas + procenta. */
+    buildZoneLegend(values, total) {
+        const legend = document.createElement('div');
+        legend.className = 'zone-legend';
+
+        values.forEach((value, index) => {
+            const item = document.createElement('span');
+            item.className = 'zone-legend-item';
+            item.setAttribute('data-zone', this.ZONE_KEYS[index]);
+
+            const dot = document.createElement('span');
+            dot.className = 'zone-legend-dot';
+            dot.style.backgroundColor = this.ZONE_COLORS[index] || '#6c757d';
+
+            const label = document.createElement('span');
+            label.textContent = this.zoneLabel(index) + ': ' + (value > 0 ? this.fmtTime(value) : '–')
+                + ' (' + (total > 0 ? Math.round((value / total) * 100) : 0) + ' %)';
+
+            const range = this.zoneRange(index);
+            if (range) {
+                item.title = range;
+            }
+
+            item.append(dot, label);
+            legend.appendChild(item);
+        });
+
+        return legend;
+    },
+
+    /**
+     * KPI karta (vzor statistik): barevný proužek + ikona + titulek + hodnota.
+     * Třídy .stats-kpi* už v app.css jsou, takže se hodí pro měsíční
+     * statistiky GPX i pro stránku celkových statistik.
+     *
+     * @param {{key?: string, icon?: string, title: string, value: (string|number|null), sub?: string, variant?: string}} spec
+     */
+    buildStatCard(spec) {
+        const card = document.createElement('div');
+        card.className = 'card stats-kpi stats-kpi-' + (spec.variant || 'primary') + ' h-100';
+
+        if (spec.key) {
+            card.setAttribute('data-stat', spec.key);
+        }
+
+        const body = document.createElement('div');
+        body.className = 'card-body py-2 px-3';
+
+        const head = document.createElement('div');
+        head.className = 'd-flex align-items-center gap-2';
+
+        if (spec.icon) {
+            const icon = document.createElement('i');
+            icon.className = 'bi ' + spec.icon + ' stats-kpi-icon';
+            head.appendChild(icon);
+        }
+
+        const title = document.createElement('span');
+        title.className = 'stats-kpi-title';
+        title.textContent = spec.title || '';
+        head.appendChild(title);
+
+        const main = document.createElement('div');
+        main.className = 'stats-kpi-main';
+        main.textContent = (spec.value === null || spec.value === undefined || spec.value === '')
+            ? '–'
+            : String(spec.value);
+
+        body.append(head, main);
+
+        if (spec.sub) {
+            const sub = document.createElement('div');
+            sub.className = 'stats-kpi-sub';
+            sub.textContent = spec.sub;
+            body.appendChild(sub);
+        }
+
+        card.appendChild(body);
+
+        return card;
+    },
+
+    /** true = Highcharts už dostal globální setOptions. */
+    highchartsReady: false,
+
+    /**
+     * Jednorázové nastavení Highcharts (čeština v popiscích, oddělovač tisíců).
+     * Volá ho Stats.initChartOptions() i grafy GPX statistik, takže se
+     * lokalizace nastavuje na jednom místě. Bez knihovny nic nedělá
+     * (volající si sám zobrazí text místo grafu).
+     *
+     * @returns {boolean} true = nastaveno teď, false = už bylo / chybí Highcharts
+     */
+    initHighcharts() {
+        if (this.highchartsReady || typeof Highcharts === 'undefined') {
+            return false;
+        }
+
+        Highcharts.setOptions({
+            lang: {
+                thousandsSep: ' ',
+                decimalPoint: ',',
+                months: [
+                    'leden', 'únor', 'březen', 'duben', 'květen', 'červen',
+                    'červenec', 'srpen', 'září', 'říjen', 'listopad', 'prosinec'
+                ],
+                shortMonths: ['led', 'úno', 'bře', 'dub', 'kvě', 'čvn', 'čvc', 'srp', 'zář', 'říj', 'lis', 'pro'],
+                weekdays: ['neděle', 'pondělí', 'úterý', 'středa', 'čtvrtek', 'pátek', 'sobota'],
+                rangeSelectorZoom: 'Rozsah'
+            },
+            credits: {
+                enabled: true,
+                text: 'Highcharts',
+                href: 'https://www.highcharts.com?credits'
+            }
+        });
+
+        this.highchartsReady = true;
+
+        return true;
     }
 };

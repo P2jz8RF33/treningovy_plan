@@ -220,6 +220,11 @@ $hrZoneLabel = static function (array $band, int $index): string {
                                 <i class="bi bi-activity"></i>GPX data
                             </a>
                         </li>
+                        <li>
+                            <a class="dropdown-item" href="#/gpx_stats" data-route="#/gpx_stats">
+                                <i class="bi bi-graph-up"></i>Statistiky GPX
+                            </a>
+                        </li>
                     </ul>
                 </li>
 
@@ -357,15 +362,68 @@ $hrZoneLabel = static function (array $band, int $index): string {
                     </div>
                 </div>
             </div>
+
+            <!--
+                statistiky měsíce (fáze 8) – karty, HR zóny a dva grafy.
+                Kreslí je GpxCalendar.renderMonthStats() z aktivit měsíce;
+                když měsíc žádné aktivity nemá, karta se schová.
+            -->
+            <div class="col-12" id="gpxMonthStats" style="display:none">
+                <div class="card">
+                    <div class="card-header py-2 d-flex align-items-center justify-content-between gap-2">
+                        <div class="d-flex flex-column">
+                            <span class="small fw-semibold">Statistiky měsíce</span>
+                            <span class="text-muted stats-chart-subtitle" id="gpxMonthStatsSubtitle">
+                                souhrn aktivit zobrazeného měsíce
+                            </span>
+                        </div>
+                        <a class="btn btn-sm btn-light" href="#/gpx_stats">
+                            <i class="bi bi-graph-up"></i> Celkové statistiky
+                        </a>
+                    </div>
+                    <div class="card-body">
+                        <div class="row g-2" id="gpxMonthKpi"></div>
+
+                        <div class="mt-3">
+                            <div class="d-flex align-items-baseline justify-content-between gap-2">
+                                <span class="small fw-semibold">HR zóny</span>
+                                <span class="text-muted stats-chart-subtitle" id="gpxMonthZoneTotal"></span>
+                            </div>
+                            <div id="gpxMonthZoneBar"></div>
+                            <p class="text-muted small mb-0 d-none" id="gpxMonthZoneEmpty">
+                                V tomto měsíci nejsou vyplněné HR zóny.
+                            </p>
+                        </div>
+
+                        <div class="row g-3 mt-1">
+                            <div class="col-12 col-xl-6">
+                                <div class="small fw-semibold mb-1">Kumulativní vzdálenost</div>
+                                <div class="stats-chart" id="gpxMonthDistanceChart"></div>
+                            </div>
+                            <div class="col-12 col-xl-6">
+                                <div class="small fw-semibold mb-1">Vzdálenost podle sportu</div>
+                                <div class="stats-chart" id="gpxMonthSportChart"></div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
         </div>
     </div>
+
+    <!--
+        celkové statistiky GPX (fáze 8) – agregace všech aktivit.
+        Markup i obsah plní views/gpx_stats.js; data počítá
+        GET /api/gpx_stats.php (jedna odpověď = karty, grafy i tabulka).
+    -->
+    <div id="view-gpx-stats" style="display:none"></div>
 </main>
 
 <!--
     modal seznamu aktivit dne (fáze 6) – markup drží index.php, plní ho
     GpxCalendar.openDayModal() (assets/js/views/gpx_calendar.js). Klik na den
-    s aktivitami v mřížce „GPX data“ otevře tenhle seznam; detail jednotlivé
-    aktivity (mapa, grafy) přijde v další fázi.
+    s aktivitami v mřížce „GPX data“ otevře tenhle seznam; klik na řádek
+    otevře detail aktivity (#gpxActivityModal, fáze 8).
 -->
 <div class="modal fade" id="gpxDayModal" tabindex="-1" aria-labelledby="gpxDayModalTitle" aria-hidden="true">
     <div class="modal-dialog modal-dialog-centered modal-dialog-scrollable">
@@ -376,6 +434,57 @@ $hrZoneLabel = static function (array $band, int $index): string {
             </div>
             <div class="modal-body">
                 <div id="gpxDayModalList"></div>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-light" data-bs-dismiss="modal">Zavřít</button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!--
+    detail aktivity (fáze 8) – KPI, HR zóny, tempo/rychlost a kadence.
+    Markup drží index.php, plní ho GpxCalendar.showActivity() z
+    GET /api/gpx_activities.php?id=N (detail nese raw_analysis_json se splity).
+-->
+<div class="modal fade" id="gpxActivityModal" tabindex="-1" aria-labelledby="gpxActivityModalTitle" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered modal-lg modal-dialog-scrollable">
+        <div class="modal-content">
+            <div class="modal-header">
+                <div class="d-flex flex-column">
+                    <h5 class="modal-title" id="gpxActivityModalTitle">Aktivita</h5>
+                    <span class="text-muted small" id="gpxActivityModalSubtitle"></span>
+                </div>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Zavřít"></button>
+            </div>
+            <div class="modal-body">
+                <div class="alert alert-danger d-none" id="gpxActivityModalError" role="alert"></div>
+
+                <div class="row g-2" id="gpxActivityModalKpi"></div>
+
+                <div class="mt-3">
+                    <div class="d-flex align-items-baseline justify-content-between gap-2">
+                        <span class="small fw-semibold">HR zóny</span>
+                        <span class="text-muted stats-chart-subtitle" id="gpxActivityModalZoneTotal"></span>
+                    </div>
+                    <div id="gpxActivityModalZones"></div>
+                    <p class="text-muted small mb-0 d-none" id="gpxActivityModalZonesEmpty">
+                        Aktivita nemá vyplněné HR zóny.
+                    </p>
+                </div>
+
+                <div class="row g-3 mt-1">
+                    <div class="col-12 col-lg-6">
+                        <div class="small fw-semibold mb-1" id="gpxActivityPaceTitle">Tempo / rychlost</div>
+                        <div class="stats-chart gpx-detail-chart" id="gpxActivityPaceChart"></div>
+                    </div>
+                    <div class="col-12 col-lg-6">
+                        <div class="small fw-semibold mb-1">Kadence</div>
+                        <div class="stats-chart gpx-detail-chart" id="gpxActivityCadenceChart"></div>
+                    </div>
+                </div>
+
+                <p class="text-muted small mb-0 mt-2" id="gpxActivityModalNote"></p>
             </div>
             <div class="modal-footer">
                 <button type="button" class="btn btn-light" data-bs-dismiss="modal">Zavřít</button>
@@ -717,6 +826,9 @@ $hrZoneLabel = static function (array $band, int $index): string {
 
 <script>
     window.APP_BASE = '<?= htmlspecialchars($base, ENT_QUOTES, 'UTF-8') ?>';
+    // Meze HR zón z config.php (stejný zdroj jako parser) – popisky zón
+    // v grafech a legenda v UI tak nikdy nesedí na jiná pásma než výpočet.
+    window.APP_HR_BANDS = <?= json_encode($hrBands, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES) ?>;
 </script>
 <script src="<?= $asset('/vendor/jquery/jquery.min.js') ?>"></script>
 <script src="<?= $asset('/vendor/bootstrap/js/bootstrap.bundle.min.js') ?>"></script>
@@ -729,6 +841,7 @@ $hrZoneLabel = static function (array $band, int $index): string {
 <script src="<?= $asset('/assets/js/views/library.js') ?>"></script>
 <script src="<?= $asset('/assets/js/views/stats.js') ?>"></script>
 <script src="<?= $asset('/assets/js/views/gpx_calendar.js') ?>"></script>
+<script src="<?= $asset('/assets/js/views/gpx_stats.js') ?>"></script>
 <script src="<?= $asset('/assets/js/modals/unit.js') ?>"></script>
 <script src="<?= $asset('/assets/js/modals/sport.js') ?>"></script>
 <script src="<?= $asset('/assets/js/modals/training.js') ?>"></script>

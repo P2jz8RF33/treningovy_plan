@@ -772,24 +772,11 @@ const Stats = {
             return;
         }
 
-        Highcharts.setOptions({
-            lang: {
-                thousandsSep: ' ',
-                decimalPoint: ',',
-                months: [
-                    'leden', 'únor', 'březen', 'duben', 'květen', 'červen',
-                    'červenec', 'srpen', 'září', 'říjen', 'listopad', 'prosinec'
-                ],
-                shortMonths: ['led', 'úno', 'bře', 'dub', 'kvě', 'čvn', 'čvc', 'srp', 'zář', 'říj', 'lis', 'pro'],
-                weekdays: ['neděle', 'pondělí', 'úterý', 'středa', 'čtvrtek', 'pátek', 'sobota'],
-                rangeSelectorZoom: 'Rozsah'
-            },
-            credits: {
-                enabled: true,
-                text: 'Highcharts',
-                href: 'https://www.highcharts.com?credits'
-            }
-        });
+        // Lokalizace je v Ui (stejnou používají grafy GPX statistik), aby se
+        // české popisky nastavovaly na jednom místě.
+        if (typeof Ui !== 'undefined' && typeof Ui.initHighcharts === 'function') {
+            Ui.initHighcharts();
+        }
 
         this.chartsReady = true;
     },

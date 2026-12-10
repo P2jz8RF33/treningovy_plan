@@ -1,6 +1,6 @@
 /**
  * App – start aplikace, hash router a navbar s plány.
- * Routy: #/kalendar (default), #/treninky, #/stats, #/gpx_data
+ * Routy: #/kalendar (default), #/treninky, #/stats, #/gpx_data, #/gpx_stats
  *
  * Navbar (fáze 18) je rozdělený na tři zóny: vlevo značka, uprostřed výběr
  * aktuálního plánu, vpravo tři dropdowny (Akce plánu / Zobrazení / Uživatel)
@@ -36,7 +36,8 @@ const App = {
         '#/kalendar': 'view-calendar',
         '#/treninky': 'view-library',
         '#/stats': 'view-stats',
-        '#/gpx_data': 'view-gpx-data'
+        '#/gpx_data': 'view-gpx-data',
+        '#/gpx_stats': 'view-gpx-stats'
     },
 
     defaultRoute: '#/kalendar',
@@ -50,7 +51,8 @@ const App = {
         '#/kalendar': { label: 'Tréninkové plány', icon: 'bi-calendar3' },
         '#/treninky': { label: 'Knihovna', icon: 'bi-collection' },
         '#/stats': { label: 'Statistiky', icon: 'bi-bar-chart-line' },
-        '#/gpx_data': { label: 'GPX data', icon: 'bi-activity' }
+        '#/gpx_data': { label: 'GPX data', icon: 'bi-activity' },
+        '#/gpx_stats': { label: 'Statistiky GPX', icon: 'bi-graph-up' }
     },
 
     /** Plány do navbaru – tak, jak je vrací API (od nejnovějšího). */
@@ -133,6 +135,11 @@ const App = {
         // GPX data (fáze 1): prázdná měsíční mřížka, vždy od aktuálního měsíce
         if (hash === '#/gpx_data' && typeof GpxCalendar !== 'undefined') {
             GpxCalendar.init();
+        }
+
+        // celkové statistiky GPX (fáze 8): agregace všech aktivit ze serveru
+        if (hash === '#/gpx_stats' && typeof GpxStats !== 'undefined') {
+            GpxStats.activate();
         }
 
         return hash;

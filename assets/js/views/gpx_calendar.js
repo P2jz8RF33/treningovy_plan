@@ -9,9 +9,12 @@
  *    `gpx_activities.php` – viz rozhodnutí z fáze 5),
  *  - odpověď je ploché pole sestupně, tady se seskupí podle `activity_date`,
  *  - buňka dne: max 3 aktivity (ikona sportu + vzdálenost/čas), zbytek „+N“,
- *  - klik na aktivitu = toast s detailem (detail modal přijde v další fázi),
+ *  - klik na aktivitu = detail aktivity (#gpxActivityModal, fáze 8): KPI,
+ *    HR zóny, tempo po kilometrech a kadence,
  *    klik na den = modal se seznamem aktivit dne (#gpxDayModal),
- *  - pod mřížkou souhrn měsíce, prázdný měsíc = text „Žádné aktivity…“.
+ *  - pod mřížkou souhrn měsíce a karta se statistikami měsíce (#gpxMonthStats:
+ *    KPI, HR zóny, kumulativní vzdálenost, vzdálenost podle sportu),
+ *  - prázdný měsíc = text „Žádné aktivity…“ a karta statistik se schová.
  *
  * Mřížku nestaví vlastní logikou: používá sdílený helper
  * `Ui.renderMonthGrid(year, month, options)` (assets/js/ui.js), který vznikl
@@ -57,6 +60,27 @@ const GpxCalendar = {
     /** Instance modalů (drží se, dokud je stejný markup v DOM). */
     dayModal: null,
     dayModalEl: null,
+
+    /** Detail aktivity (#gpxActivityModal) + jeho grafy a načtená data. */
+    activityModal: null,
+    activityModalEl: null,
+    pendingDetail: null,
+    detailCharts: { pace: null, cadence: null },
+    detailChartsDrawn: false,
+    detailEventsBound: false,
+
+    /** Grafy měsíčních statistik (kreslí se do #gpxMonthStats). */
+    monthCharts: { distance: null, sport: null },
+
+    /**
+     * Podpis dat, ze kterých jsou měsíční grafy nakreslené. `render()` se volá
+     * i po `refresh()` a při každém překreslení mřížky; když se data nezměnila,
+     * grafy se zbytečně neničí a nekreslí znovu (výrazně rychlejší a bez blikání).
+     */
+    monthChartsSignature: '',
+
+    /** Výška grafů v měsíční kartě (drží se nízko, ať se vejde i tabulka). */
+    MONTH_CHART_HEIGHT: 260,
 
     /**
      * Vstup na routu #/gpx_data – nastaví aktuální měsíc, vykreslí prázdnou
@@ -126,7 +150,27 @@ const GpxCalendar = {
             next: document.getElementById('gpxNextMonth'),
             dayModal: document.getElementById('gpxDayModal'),
             dayModalTitle: document.getElementById('gpxDayModalTitle'),
-            dayModalList: document.getElementById('gpxDayModalList')
+            dayModalList: document.getElementById('gpxDayModalList'),
+
+            // karta statistik měsíce (fáze 8)
+            monthStats: document.getElementById('gpxMonthStats'),
+            monthStatsSubtitle: document.getElementById('gpxMonthStatsSubtitle'),
+            monthKpi: document.getElementById('gpxMonthKpi'),
+            monthZoneBar: document.getElementById('gpxMonthZoneBar'),
+            monthZoneTotal: document.getElementById('gpxMonthZoneTotal'),
+            monthZoneEmpty: document.getElementById('gpxMonthZoneEmpty'),
+
+            // detail aktivity (fáze 8)
+            activityModal: document.getElementById('gpxActivityModal'),
+            activityTitle: document.getElementById('gpxActivityModalTitle'),
+            activitySubtitle: document.getElementById('gpxActivityModalSubtitle'),
+            activityError: document.getElementById('gpxActivityModalError'),
+            activityKpi: document.getElementById('gpxActivityModalKpi'),
+            activityZones: document.getElementById('gpxActivityModalZones'),
+            activityZoneTotal: document.getElementById('gpxActivityModalZoneTotal'),
+            activityZonesEmpty: document.getElementById('gpxActivityModalZonesEmpty'),
+            activityPaceTitle: document.getElementById('gpxActivityPaceTitle'),
+            activityNote: document.getElementById('gpxActivityModalNote')
         };
 
         if (this.bound) {
@@ -141,7 +185,35 @@ const GpxCalendar = {
             this.els.next.addEventListener('click', () => this.nextMonth());
         }
 
+        this.bindDetailEvents();
         this.bound = true;
+    },
+
+    /**
+     * Události detailu aktivity: po otevření modalu se dokreslí grafy
+     * (Highcharts potřebuje viditelný container, jinak nemá šířku),
+     * po zavření se instance zničí, aby příště nevznikla duplicita.
+     */
+    bindDetailEvents() {
+        if (this.detailEventsBound || !this.els.activityModal) {
+            return false;
+        }
+
+        this.els.activityModal.addEventListener('shown.bs.modal', () => {
+            // Grafy se kreslí až tady (container musí být viditelný) – pokud už
+            // je detail stihl nakreslit po dotazení dat, nic se nedělá znovu.
+            if (!this.detailChartsDrawn) {
+                this.drawActivityCharts();
+            }
+        });
+        this.els.activityModal.addEventListener('hidden.bs.modal', () => {
+            this.destroyActivityCharts();
+            this.pendingDetail = null;
+        });
+
+        this.detailEventsBound = true;
+
+        return true;
     },
 
     /** Popisek měsíce v hlavičce: „Únor 2026“. */
@@ -251,6 +323,7 @@ const GpxCalendar = {
 
         this.renderSummary();
         this.toggleEmpty();
+        this.renderMonthStats();
 
         return grid;
     },
@@ -510,20 +583,678 @@ const GpxCalendar = {
         main.append(title, meta);
         row.append(icon, main);
 
+        // klik na řádek = detail aktivity (seznam dne se přitom zavře)
+        row.setAttribute('role', 'button');
+        row.setAttribute('tabindex', '0');
+        row.classList.add('is-clickable');
+
+        const open = (e) => {
+            if (e) {
+                e.stopPropagation();
+                e.preventDefault();
+            }
+
+            this.openActivityFromDay(activity);
+        };
+
+        row.addEventListener('click', open);
+        row.addEventListener('keydown', (e) => {
+            if (e.key === 'Enter' || e.key === ' ') {
+                open(e);
+            }
+        });
+
         return row;
     },
 
     /**
-     * Klik na aktivitu v buňce: prozatím toast se souhrnem – detail aktivity
-     * (modal s mapou a grafy) přijde v další fázi, tenhle handler se pak
-     * jen přesměruje na něj.
+     * Zavře seznam aktivit dne a otevře detail aktivity.
+     * Otevírá se až po `hidden.bs.modal` (dvě Bootstrap modaly nad sebou
+     * jinak nechají na stránce backdrop); časovač je pojistka pro případ,
+     * že událost nedorazí.
      */
-    showActivity(activity) {
+    openActivityFromDay(activity) {
+        const el = this.els.dayModal;
+
+        if (!el || !this.dayModal) {
+            return this.showActivity(activity);
+        }
+
+        let fired = false;
+        const open = () => {
+            if (fired) {
+                return;
+            }
+
+            fired = true;
+            el.removeEventListener('hidden.bs.modal', open);
+            this.showActivity(activity);
+        };
+
+        el.addEventListener('hidden.bs.modal', open);
+        this.dayModal.hide();
+        setTimeout(open, 400);
+
+        return null;
+    },
+
+    /* ---------------- detail aktivity (fáze 8) ---------------- */
+
+    /**
+     * Klik na aktivitu: otevře #gpxActivityModal a dotáhne detail
+     * (GET /api/gpx_activities.php?id=N – nese raw_analysis_json se splity).
+     *
+     * Základ (název, km, čas, HR zóny) se vyplní hned z řádku seznamu, aby
+     * modal neblikal prázdný; po odpovědi se doplní KPI, zóny a grafy.
+     * Když markup nebo bootstrap chybí (stará cache), zůstane aspoň toast.
+     *
+     * @returns {Promise<number|null>} id aktivity (null = nebylo co otevřít)
+     */
+    async showActivity(activity) {
         if (!activity) {
             return null;
         }
 
-        return Ui.toast(this.activityTitle(activity), 'info', 5000);
+        if (!this.els.activityModal || typeof bootstrap === 'undefined' || !bootstrap.Modal) {
+            return Ui.toast(this.activityTitle(activity), 'info', 5000);
+        }
+
+        this.pendingDetail = null;
+        this.destroyActivityCharts();
+        this.fillActivityBase(activity);
+        this.openActivityModal();
+
+        try {
+            const detail = await Api.get('/api/gpx_activities.php', { id: activity.id });
+
+            this.pendingDetail = detail;
+            this.fillActivityDetail(detail);
+            this.drawActivityCharts();
+        } catch (e) {
+            this.showActivityError('Detail aktivity se nepodařilo načíst: ' + e.message);
+        }
+
+        return activity.id;
+    },
+
+    /** Otevře (nebo znovu použije) instanci modalu detailu aktivity. */
+    openActivityModal() {
+        const el = this.els.activityModal;
+
+        if (!el || typeof bootstrap === 'undefined' || !bootstrap.Modal) {
+            return false;
+        }
+
+        if (!this.activityModal || this.activityModalEl !== el) {
+            this.activityModal = new bootstrap.Modal(el);
+            this.activityModalEl = el;
+        }
+
+        this.activityModal.show();
+
+        return true;
+    },
+
+    /**
+     * Základ modalu z řádku seznamu – jde vyplnit bez requestu, takže
+     * uživatel vidí data hned a detail se jen doplní.
+     */
+    fillActivityBase(activity) {
+        const els = this.els;
+
+        if (els.activityError) {
+            els.activityError.classList.add('d-none');
+            els.activityError.textContent = '';
+        }
+
+        if (els.activityTitle) {
+            els.activityTitle.textContent = this.activityName(activity);
+        }
+
+        if (els.activitySubtitle) {
+            const start = this.activityTime(activity);
+            const sport = this.activitySport(activity);
+            const parts = [Ui.fmtDate(activity.activity_date)];
+
+            if (start) {
+                parts.push(start);
+            }
+
+            if (sport && sport !== this.activityName(activity)) {
+                parts.push(sport);
+            }
+
+            els.activitySubtitle.textContent = parts.join(' · ');
+        }
+
+        this.renderDetailKpi(activity);
+        this.renderDetailZones(this.activityZones(activity));
+
+        if (els.activityPaceTitle) {
+            els.activityPaceTitle.textContent = 'Tempo / rychlost';
+        }
+
+        if (els.activityNote) {
+            els.activityNote.textContent = 'Načítám detail aktivity…';
+        }
+
+        return activity;
+    },
+
+    /** Doplní modal z detailu (obsahuje raw_analysis_json). */
+    fillActivityDetail(detail) {
+        this.fillActivityBase(detail);
+
+        const splits = this.activitySplits(detail);
+
+        if (this.els.activityPaceTitle) {
+            this.els.activityPaceTitle.textContent = splits.length ? 'Tempo po kilometrech' : 'Tempo / rychlost';
+        }
+
+        if (this.els.activityNote) {
+            this.els.activityNote.textContent = this.detailNote(detail);
+        }
+
+        return detail;
+    },
+
+    /** Chybová hláška v modalu (detail se nepodařilo načíst). */
+    showActivityError(message) {
+        const el = this.els.activityError;
+
+        if (el) {
+            el.textContent = message;
+            el.classList.remove('d-none');
+        }
+
+        if (this.els.activityNote) {
+            this.els.activityNote.textContent = '';
+        }
+
+        this.destroyActivityCharts();
+        this.detailPlaceholder('gpxActivityPaceChart', 'Detail se nepodařilo načíst.');
+        this.detailPlaceholder('gpxActivityCadenceChart', 'Detail se nepodařilo načíst.');
+
+        return el;
+    },
+
+    /** Zóny aktivity jako pole sekund Z1…Z5 (detail i řádek seznamu). */
+    activityZones(activity) {
+        return Ui.ZONE_KEYS.map((key, index) => {
+            const value = activity ? Number(activity['hr' + (index + 1) + '_s']) : 0;
+
+            return (isFinite(value) && value > 0) ? value : 0;
+        });
+    },
+
+    /** KPI položky detailu – jen údaje, které aktivita opravdu má. */
+    detailKpiItems(activity) {
+        const raw = (activity && activity.raw_analysis_json) || {};
+        const items = [];
+        const push = (icon, title, value, sub) => {
+            if (value === null || value === undefined || value === '') {
+                return;
+            }
+
+            items.push({ icon: icon, title: title, value: String(value), sub: sub || '' });
+        };
+
+        if (Number(activity.distance_m) > 0) {
+            push('bi-signpost-split', 'Vzdálenost', Ui.fmtDistance(activity.distance_m));
+        }
+
+        if (Number(activity.duration_s) > 0) {
+            const moving = Number(activity.moving_time_s) || 0;
+            push(
+                'bi-stopwatch',
+                'Čas',
+                Ui.fmtTime(activity.duration_s),
+                (moving > 0 && moving !== Number(activity.duration_s)) ? 'v pohybu ' + Ui.fmtTime(moving) : ''
+            );
+        }
+
+        const pace = this.paceSeconds(activity);
+        if (pace > 0) {
+            push('bi-speedometer2', 'Tempo', this.paceText(pace) + ' /km', this.speedText(activity.avg_speed_mps));
+        }
+
+        if (Number(activity.avg_hr) > 0) {
+            push(
+                'bi-heart-pulse',
+                'Tepy',
+                activity.avg_hr + ' bpm',
+                Number(activity.max_hr) > 0 ? 'max ' + activity.max_hr + ' bpm' : ''
+            );
+        }
+
+        if (Number(activity.avg_cadence) > 0) {
+            push(
+                'bi-arrow-repeat',
+                'Kadence',
+                activity.avg_cadence + ' /min',
+                Number(raw.max_cadence) > 0 ? 'max ' + raw.max_cadence + ' /min' : ''
+            );
+        }
+
+        if (Number(activity.elevation_gain_m) > 0 || Number(activity.elevation_loss_m) > 0) {
+            push(
+                'bi-graph-up-arrow',
+                'Stoupání',
+                Number(activity.elevation_gain_m) > 0 ? this.number(activity.elevation_gain_m) + ' m' : '–',
+                Number(activity.elevation_loss_m) > 0 ? 'klesání ' + this.number(activity.elevation_loss_m) + ' m' : ''
+            );
+        }
+
+        if (Number(activity.avg_power_w) > 0) {
+            push(
+                'bi-lightning-charge',
+                'Výkon',
+                this.number(activity.avg_power_w) + ' W',
+                Number(activity.max_power_w) > 0 ? 'max ' + this.number(activity.max_power_w) + ' W' : ''
+            );
+        }
+
+        if (Number(activity.calories) > 0) {
+            push('bi-fire', 'Energie', this.number(activity.calories) + ' kcal');
+        }
+
+        const temperature = raw.temperature || {};
+        const tempAvg = Number(temperature.avg_c);
+
+        if (temperature.avg_c !== null && temperature.avg_c !== undefined && Number.isFinite(tempAvg)) {
+            const min = Number(temperature.min_c);
+            const max = Number(temperature.max_c);
+            const sub = (Number.isFinite(min) && Number.isFinite(max))
+                ? this.number(min) + '–' + this.number(max) + ' °C'
+                : '';
+
+            push('bi-thermometer-half', 'Teplota', this.number(tempAvg) + ' °C', sub);
+        }
+
+        return items;
+    },
+
+    /** KPI karty v modalu detailu (bez dat se ukáže hláška). */
+    renderDetailKpi(activity) {
+        const container = this.els.activityKpi;
+
+        if (!container) {
+            return null;
+        }
+
+        container.textContent = '';
+
+        const items = this.detailKpiItems(activity);
+
+        if (!items.length) {
+            const col = document.createElement('div');
+            col.className = 'col-12';
+            const text = document.createElement('p');
+            text.className = 'text-muted small mb-0';
+            text.textContent = 'Aktivita nemá vyplněné žádné údaje.';
+            col.appendChild(text);
+            container.appendChild(col);
+
+            return container;
+        }
+
+        items.forEach((item) => {
+            const col = document.createElement('div');
+            col.className = 'col-6 col-md-4';
+            col.appendChild(Ui.buildStatCard({
+                key: item.title,
+                icon: item.icon,
+                title: item.title,
+                value: item.value,
+                sub: item.sub,
+                variant: 'secondary'
+            }));
+            container.appendChild(col);
+        });
+
+        return container;
+    },
+
+    /** HR zóny v modalu: sdílený 100% bar, nebo hláška „nemá zóny“. */
+    renderDetailZones(zones) {
+        const barEl = this.els.activityZones;
+        const emptyEl = this.els.activityZonesEmpty;
+        const totalEl = this.els.activityZoneTotal;
+
+        if (!barEl) {
+            return null;
+        }
+
+        barEl.textContent = '';
+
+        const total = (zones || []).reduce((sum, value) => sum + (Number(value) || 0), 0);
+        const bar = Ui.buildZoneBar(zones);
+
+        if (bar) {
+            barEl.appendChild(bar);
+
+            if (emptyEl) {
+                emptyEl.classList.add('d-none');
+            }
+
+            if (totalEl) {
+                totalEl.textContent = Ui.fmtTime(total) + ' v zónách';
+            }
+        } else {
+            if (emptyEl) {
+                emptyEl.classList.remove('d-none');
+            }
+
+            if (totalEl) {
+                totalEl.textContent = '';
+            }
+        }
+
+        return barEl;
+    },
+
+    /* ---------------- grafy v detailu ---------------- */
+
+    /** Zruší Highcharts instance detailu (před novým otevřením / zavřením). */
+    destroyActivityCharts() {
+        this.detailChartsDrawn = false;
+
+        ['pace', 'cadence'].forEach((key) => {
+            const chart = this.detailCharts[key];
+
+            if (chart && typeof chart.destroy === 'function') {
+                try {
+                    chart.destroy();
+                } catch (e) {
+                    // graf už mohl být z DOM odstraněn – nic se neděje
+                }
+            }
+
+            this.detailCharts[key] = null;
+        });
+
+        return null;
+    },
+
+    /** Text místo grafu v modalu detailu (chybí data / Highcharts). */
+    detailPlaceholder(chartId, text) {
+        const el = document.getElementById(chartId);
+
+        if (!el) {
+            return null;
+        }
+
+        el.textContent = '';
+        el.classList.add('stats-chart-empty');
+        const p = document.createElement('p');
+        p.className = 'text-muted small text-center mb-0 px-3';
+        p.textContent = text;
+        el.appendChild(p);
+
+        return el;
+    },
+
+    /**
+     * Vykreslí oba grafy detailu. Volá se po otevření modalu (container musí
+     * být viditelný, jinak Highcharts nezná šířku) i po dotažení detailu.
+     */
+    drawActivityCharts() {
+        const detail = this.pendingDetail;
+
+        if (!detail) {
+            return null;
+        }
+
+        const paceEl = document.getElementById('gpxActivityPaceChart');
+        const cadenceEl = document.getElementById('gpxActivityCadenceChart');
+
+        if (!paceEl || !cadenceEl) {
+            return null;
+        }
+
+        this.destroyActivityCharts();
+        [paceEl, cadenceEl].forEach((el) => {
+            el.classList.remove('stats-chart-empty');
+            el.textContent = '';
+        });
+
+        if (typeof Highcharts === 'undefined') {
+            this.detailPlaceholder('gpxActivityPaceChart', 'Graf se nepodařilo načíst (Highcharts není dostupný).');
+            this.detailPlaceholder('gpxActivityCadenceChart', 'Graf se nepodařilo načíst (Highcharts není dostupný).');
+
+            return null;
+        }
+
+        Ui.initHighcharts();
+        this.drawPaceChart(detail);
+        this.drawCadenceChart(detail);
+        this.detailChartsDrawn = true;
+
+        return true;
+    },
+
+    /**
+     * Graf tempa: když soubor nese mezičasy po kilometrech, kreslí se čas
+     * na km (odhady z kol světlejší barvou); jinak se ukáže aspoň průměr
+     * a maximální rychlost, aby karta nebyla prázdná.
+     */
+    drawPaceChart(detail) {
+        const splits = this.activitySplits(detail);
+        const self = this;
+
+        if (splits.length) {
+            this.detailCharts.pace = Highcharts.chart('gpxActivityPaceChart', {
+                chart: {
+                    type: 'column',
+                    height: 220,
+                    backgroundColor: 'transparent',
+                    spacing: [8, 10, 6, 6]
+                },
+                title: { text: null },
+                xAxis: {
+                    categories: splits.map((split) => String(split.km || '') + '.'),
+                    labels: { style: { fontSize: '10px' } }
+                },
+                yAxis: {
+                    min: 0,
+                    title: { text: 'čas na km' },
+                    labels: {
+                        formatter: function () {
+                            return self.paceText(this.value);
+                        },
+                        style: { fontSize: '10px' }
+                    }
+                },
+                tooltip: {
+                    formatter: function () {
+                        const split = splits[this.index] || null;
+
+                        if (!split) {
+                            return false;
+                        }
+
+                        const parts = [self.paceText(split.time_s) + ' /km'];
+
+                        if (Number(split.avg_hr) > 0) {
+                            parts.push(split.avg_hr + ' bpm');
+                        }
+
+                        if (split.estimated) {
+                            parts.push('odhad z kol');
+                        }
+
+                        return '<b>' + (split.km || '') + '. km</b><br>' + parts.join(' · ');
+                    }
+                },
+                legend: { enabled: false },
+                plotOptions: {
+                    column: {
+                        borderWidth: 0,
+                        borderRadius: 2,
+                        animation: false,
+                        dataLabels: {
+                            enabled: splits.length <= 10,
+                            formatter: function () {
+                                return self.paceText(this.y);
+                            },
+                            style: { fontSize: '9px', fontWeight: 'normal' }
+                        }
+                    }
+                },
+                credits: { enabled: true },
+                accessibility: {
+                    enabled: true,
+                    description: 'Čas na kilometr v jednotlivých kilometrech aktivity.'
+                },
+                series: [{
+                    name: 'Tempo',
+                    data: splits.map((split) => ({
+                        y: Math.round(Number(split.time_s) || 0),
+                        color: split.estimated ? '#86b7fe' : '#0d6efd'
+                    }))
+                }]
+            });
+
+            return this.detailCharts.pace;
+        }
+
+        const avg = Number(detail.avg_speed_mps) || 0;
+        const max = Number(detail.max_speed_mps) || 0;
+
+        if (avg <= 0 && max <= 0) {
+            this.detailPlaceholder('gpxActivityPaceChart', 'Soubor neobsahuje rychlost ani mezičasy.');
+
+            return null;
+        }
+
+        const data = [];
+
+        if (avg > 0) {
+            data.push({ name: 'Ø', y: Math.round(avg * 36) / 10, color: '#0d6efd' });
+        }
+
+        if (max > 0) {
+            data.push({ name: 'max', y: Math.round(max * 36) / 10, color: '#198754' });
+        }
+
+        this.detailCharts.pace = Highcharts.chart('gpxActivityPaceChart', {
+            chart: {
+                type: 'column',
+                height: 220,
+                backgroundColor: 'transparent',
+                spacing: [8, 10, 6, 6]
+            },
+            title: { text: null },
+            xAxis: {
+                categories: data.map((point) => point.name),
+                labels: { style: { fontSize: '11px' } }
+            },
+            yAxis: {
+                min: 0,
+                title: { text: 'km/h' }
+            },
+            tooltip: {
+                formatter: function () {
+                    return '<b>' + this.point.name + '</b>: ' + self.number(this.y) + ' km/h';
+                }
+            },
+            legend: { enabled: false },
+            plotOptions: {
+                column: {
+                    borderWidth: 0,
+                    borderRadius: 2,
+                    animation: false,
+                    dataLabels: {
+                        enabled: true,
+                        formatter: function () {
+                            return self.number(this.y) + ' km/h';
+                        },
+                        style: { fontSize: '10px', fontWeight: 'normal' }
+                    }
+                }
+            },
+            credits: { enabled: true },
+            accessibility: {
+                enabled: true,
+                description: 'Průměrná a maximální rychlost aktivity.'
+            },
+            series: [{ name: 'Rychlost', data: data }]
+        });
+
+        return this.detailCharts.pace;
+    },
+
+    /**
+     * Graf kadence. Data jsou jen průměr a maximum (per-trackpoint kadence
+     * se neukládá), proto dva sloupce – víc by UI jen předstíralo.
+     */
+    drawCadenceChart(detail) {
+        const raw = detail.raw_analysis_json || {};
+        const avg = Number(detail.avg_cadence) || 0;
+        const max = Number(raw.max_cadence) || 0;
+
+        if (avg <= 0 && max <= 0) {
+            this.detailPlaceholder('gpxActivityCadenceChart', 'Soubor neobsahuje kadenci.');
+
+            return null;
+        }
+
+        const self = this;
+        const data = [];
+
+        if (avg > 0) {
+            data.push({ name: 'Ø', y: avg, color: '#0d6efd' });
+        }
+
+        if (max > 0) {
+            data.push({ name: 'max', y: max, color: '#198754' });
+        }
+
+        this.detailCharts.cadence = Highcharts.chart('gpxActivityCadenceChart', {
+            chart: {
+                type: 'column',
+                height: 220,
+                backgroundColor: 'transparent',
+                spacing: [8, 10, 6, 6]
+            },
+            title: { text: null },
+            xAxis: {
+                categories: data.map((point) => point.name),
+                labels: { style: { fontSize: '11px' } }
+            },
+            yAxis: {
+                min: 0,
+                title: { text: '/min' }
+            },
+            tooltip: {
+                formatter: function () {
+                    return '<b>' + this.point.name + '</b>: ' + self.number(this.y) + ' /min';
+                }
+            },
+            legend: { enabled: false },
+            plotOptions: {
+                column: {
+                    borderWidth: 0,
+                    borderRadius: 2,
+                    animation: false,
+                    dataLabels: {
+                        enabled: true,
+                        formatter: function () {
+                            return self.number(this.y);
+                        },
+                        style: { fontSize: '10px', fontWeight: 'normal' }
+                    }
+                }
+            },
+            credits: { enabled: true },
+            accessibility: {
+                enabled: true,
+                description: 'Průměrná a maximální kadence aktivity.'
+            },
+            series: [{ name: 'Kadence', data: data }]
+        });
+
+        return this.detailCharts.cadence;
     },
 
     /* ---------------- texty aktivity ---------------- */
@@ -613,6 +1344,96 @@ const GpxCalendar = {
             || '—';
     },
 
+    /* ---------------- čísla pro detail ---------------- */
+
+    /** Mezičasy po kilometrech z raw JSON (jen ty s kladným časem). */
+    activitySplits(activity) {
+        const raw = (activity && activity.raw_analysis_json) || {};
+
+        if (!Array.isArray(raw.splits)) {
+            return [];
+        }
+
+        return raw.splits.filter((split) => split && Number(split.time_s) > 0);
+    },
+
+    /**
+     * Tempo v sekundách na kilometr: primárně `raw.avg_pace_s_per_km`,
+     * jinak dopočet z průměrné rychlosti (m/s). 0 = tempo neznáme.
+     */
+    paceSeconds(activity) {
+        const raw = (activity && activity.raw_analysis_json) || {};
+        const saved = Number(raw.avg_pace_s_per_km);
+
+        if (isFinite(saved) && saved > 0) {
+            return saved;
+        }
+
+        const speed = Number(activity && activity.avg_speed_mps);
+
+        return (isFinite(speed) && speed > 0) ? 1000 / speed : 0;
+    },
+
+    /** Sekundy na km -> „5:12“ (tempo). */
+    paceText(seconds) {
+        const total = Math.round(Number(seconds) || 0);
+
+        if (total <= 0) {
+            return '–';
+        }
+
+        const pad = (n) => String(n).padStart(2, '0');
+
+        return Math.floor(total / 60) + ':' + pad(total % 60);
+    },
+
+    /** Rychlost m/s -> „10,4 km/h“ ('' = neznámá). */
+    speedText(mps) {
+        const speed = Number(mps);
+
+        if (!isFinite(speed) || speed <= 0) {
+            return '';
+        }
+
+        return (speed * 3.6).toLocaleString('cs-CZ', { maximumFractionDigits: 1 }) + ' km/h';
+    },
+
+    /** Číslo s oddělovačem tisíců (cs-CZ). */
+    number(value) {
+        return (Number(value) || 0).toLocaleString('cs-CZ');
+    },
+
+    /** Poznámka pod grafy: co soubor obsahoval a co je dopočítané. */
+    detailNote(detail) {
+        const raw = (detail && detail.raw_analysis_json) || {};
+        const splits = this.activitySplits(detail);
+        const parts = [];
+
+        if (splits.length) {
+            const estimated = splits.filter((split) => split.estimated).length;
+            parts.push(splits.length + ' mezičasů po km'
+                + (estimated ? ' (' + estimated + ' dopočítaných z kol)' : ''));
+        } else {
+            parts.push('Soubor neobsahuje mezičasy po kilometrech – tempo je jen průměr a maximum.');
+        }
+
+        if (!Number(detail.avg_cadence) && !Number(raw.max_cadence)) {
+            parts.push('Kadence v souboru není.');
+        }
+
+        if (raw.hr_zones_source === 'points') {
+            parts.push('HR zóny z trackpointů.');
+        } else if (raw.hr_zones_source === 'laps') {
+            parts.push('HR zóny odhadem z průměrů kol.');
+        }
+
+        if (Array.isArray(raw.warnings) && raw.warnings.length) {
+            parts.push('Upozornění: ' + raw.warnings.join('; '));
+        }
+
+        return parts.join(' · ');
+    },
+
     /** „1 aktivita“ / „3 aktivity“ / „12 aktivit“. */
     countLabel(count) {
         const n = Number(count) || 0;
@@ -665,9 +1486,483 @@ const GpxCalendar = {
         this.loadMonth();
 
         return { year: this.state.year, month: this.state.month };
+    },
+
+    /** Barvy sloupců podle sportu (měsíční graf vzdálenosti). */
+    SPORT_COLORS: ['#0d6efd', '#198754', '#fd7e14', '#6f42c1', '#20c997', '#dc3545', '#ffc107'],
+
+    /* ---------------- statistiky měsíce (fáze 8) ---------------- */
+
+    /**
+     * Součty z aktivit zobrazeného měsíce (bez dalšího requestu – data už
+     * máme v `state.activities`). Vrací i data pro grafy: kumulativní
+     * vzdálenost po dnech a vzdálenost podle sportu.
+     */
+    monthStatsData() {
+        const list = this.monthList();
+        const stats = {
+            count: list.length,
+            distance_m: 0,
+            duration_s: 0,
+            moving_time_s: 0,
+            elevation_gain_m: 0,
+            hr_sum: 0,
+            hr_count: 0,
+            max_hr: 0,
+            zones: [0, 0, 0, 0, 0],
+            by_day: [],
+            by_sport: []
+        };
+
+        const days = {};
+        const sports = {};
+
+        list.forEach((activity) => {
+            const meters = Number(activity.distance_m) || 0;
+            const seconds = Number(activity.duration_s) || 0;
+            const iso = String(activity.activity_date || '').slice(0, 10);
+
+            stats.distance_m += meters;
+            stats.duration_s += seconds;
+            stats.moving_time_s += Number(activity.moving_time_s) || 0;
+            stats.elevation_gain_m += Number(activity.elevation_gain_m) || 0;
+
+            if (Number(activity.avg_hr) > 0) {
+                stats.hr_sum += Number(activity.avg_hr);
+                stats.hr_count += 1;
+            }
+
+            stats.max_hr = Math.max(stats.max_hr, Number(activity.max_hr) || 0);
+
+            this.activityZones(activity).forEach((value, index) => {
+                stats.zones[index] += value;
+            });
+
+            if (iso) {
+                days[iso] = (days[iso] || 0) + meters;
+            }
+
+            const label = this.activitySport(activity) || 'Neuvedeno';
+            const icon = activity.sport_icon || 'bi-activity';
+            const key = label + '|' + icon;
+
+            if (!sports[key]) {
+                sports[key] = { label: label, icon: icon, distance_m: 0, duration_s: 0, count: 0 };
+            }
+
+            sports[key].distance_m += meters;
+            sports[key].duration_s += seconds;
+            sports[key].count += 1;
+        });
+
+        let cumulative = 0;
+
+        stats.by_day = Object.keys(days).sort().map((iso) => {
+            cumulative += days[iso];
+
+            return {
+                iso: iso,
+                day: Number(iso.slice(8, 10)),
+                distance_m: days[iso],
+                cumulative_m: cumulative
+            };
+        });
+
+        stats.by_sport = Object.keys(sports)
+            .map((key) => sports[key])
+            .sort((a, b) => (b.distance_m - a.distance_m) || (b.count - a.count));
+
+        return stats;
+    },
+
+
+
+
+
+
+    /**
+     * Karta statistik pod mřížkou: KPI, HR zóny a dva grafy.
+     * Prázdný měsíc kartu schová (a zruší grafy, aby nezůstaly viset).
+     */
+    renderMonthStats() {
+        const card = this.els.monthStats;
+
+        if (!card) {
+            return null;
+        }
+
+        const stats = this.monthStatsData();
+        const visible = stats.count > 0;
+
+        card.style.display = visible ? '' : 'none';
+
+        if (!visible) {
+            this.destroyMonthCharts();
+            this.monthChartsSignature = '';
+
+            return null;
+        }
+
+        if (this.els.monthStatsSubtitle) {
+            this.els.monthStatsSubtitle.textContent = this.monthTitle() + ' · ' + this.countLabel(stats.count);
+        }
+
+        this.renderMonthKpi(stats);
+        this.renderMonthZones(stats);
+
+        // stejná data jako minule a grafy existují -> jen je nech být
+        const signature = this.monthChartSignature(stats);
+
+        if (signature === this.monthChartsSignature
+            && this.monthCharts.distance && this.monthCharts.sport) {
+            return card;
+        }
+
+        this.monthChartsSignature = signature;
+        this.drawMonthCharts(stats);
+
+        return card;
+    },
+
+    /** Podpis dat měsíční karty – podle něj se pozná, zda grafy překreslit. */
+    monthChartSignature(stats) {
+        return [
+            this.monthKey(),
+            stats.count,
+            stats.distance_m,
+            stats.duration_s,
+            stats.zones.join('-'),
+            stats.by_day.map((day) => day.day + ':' + day.distance_m).join(','),
+            stats.by_sport.map((row) => row.label + ':' + row.distance_m).join(',')
+        ].join('|');
+    },
+
+    /** Čtyři KPI karty měsíce (aktivity, km, čas, stoupání + tepy). */
+    renderMonthKpi(stats) {
+        const container = this.els.monthKpi;
+
+        if (!container) {
+            return null;
+        }
+
+        container.textContent = '';
+
+        const avgHr = stats.hr_count ? Math.round(stats.hr_sum / stats.hr_count) : 0;
+        const hrSub = avgHr
+            ? 'Ø ' + avgHr + ' bpm' + (stats.max_hr ? ' · max ' + stats.max_hr : '')
+            : '';
+
+        const specs = [
+            {
+                key: 'month-count',
+                icon: 'bi-activity',
+                title: 'Aktivity',
+                value: String(stats.count),
+                sub: this.countLabel(stats.by_day.length, 'den s aktivitou', 'dny s aktivitou', 'dní s aktivitou'),
+                variant: 'primary'
+            },
+            {
+                key: 'month-distance',
+                icon: 'bi-signpost-split',
+                title: 'Vzdálenost',
+                value: Ui.fmtDistance(stats.distance_m) || '–',
+                sub: stats.distance_m > 0
+                    ? 'Ø ' + Ui.fmtDistance(stats.distance_m / Math.max(1, stats.count)) + ' na aktivitu'
+                    : '',
+                variant: 'success'
+            },
+            {
+                key: 'month-duration',
+                icon: 'bi-stopwatch',
+                title: 'Čas',
+                value: Ui.fmtTime(stats.duration_s) || '–',
+                sub: stats.moving_time_s > 0 ? 'v pohybu ' + Ui.fmtTime(stats.moving_time_s) : '',
+                variant: 'info'
+            },
+            {
+                key: 'month-elevation',
+                icon: 'bi-graph-up-arrow',
+                title: 'Stoupání',
+                value: stats.elevation_gain_m > 0 ? this.number(stats.elevation_gain_m) + ' m' : '–',
+                sub: hrSub,
+                variant: 'warning'
+            }
+        ];
+
+        specs.forEach((spec) => {
+            const col = document.createElement('div');
+            col.className = 'col-6 col-lg-3';
+            col.appendChild(Ui.buildStatCard(spec));
+            container.appendChild(col);
+        });
+
+        return container;
+    },
+
+    /** HR zóny měsíce: sdílený bar + hláška, když zóny nejsou vyplněné. */
+    renderMonthZones(stats) {
+        const holder = this.els.monthZoneBar;
+        const empty = this.els.monthZoneEmpty;
+        const totalEl = this.els.monthZoneTotal;
+
+        if (!holder) {
+            return null;
+        }
+
+        holder.textContent = '';
+
+        const total = stats.zones.reduce((sum, value) => sum + value, 0);
+        const bar = Ui.buildZoneBar(stats.zones);
+
+        if (bar) {
+            holder.appendChild(bar);
+
+            if (empty) {
+                empty.classList.add('d-none');
+            }
+
+            if (totalEl) {
+                totalEl.textContent = Ui.fmtTime(total) + ' v zónách';
+            }
+        } else {
+            if (empty) {
+                empty.classList.remove('d-none');
+            }
+
+            if (totalEl) {
+                totalEl.textContent = '';
+            }
+        }
+
+        return holder;
+    },
+
+
+    /* ---------------- grafy měsíce ---------------- */
+
+    /** Zruší Highcharts instance měsíční karty. */
+    destroyMonthCharts() {
+        ['distance', 'sport'].forEach((key) => {
+            const chart = this.monthCharts[key];
+
+            if (chart && typeof chart.destroy === 'function') {
+                try {
+                    chart.destroy();
+                } catch (e) {
+                    // graf už mohl být z DOM odstraněn – nic se neděje
+                }
+            }
+
+            this.monthCharts[key] = null;
+        });
+
+        return null;
+    },
+
+    /** Text místo grafu v měsíční kartě (chybí data / Highcharts). */
+    monthChartPlaceholder(chartId, text) {
+        const el = document.getElementById(chartId);
+
+        if (!el) {
+            return null;
+        }
+
+        el.textContent = '';
+        el.classList.add('stats-chart-empty');
+        const p = document.createElement('p');
+        p.className = 'text-muted small text-center mb-0 px-3';
+        p.textContent = text;
+        el.appendChild(p);
+
+        return el;
+    },
+
+    /** Vykreslí oba grafy měsíce (bez Highcharts ukáže text místo grafu). */
+    drawMonthCharts(stats) {
+        const distanceEl = document.getElementById('gpxMonthDistanceChart');
+        const sportEl = document.getElementById('gpxMonthSportChart');
+
+        if (!distanceEl || !sportEl) {
+            return null;
+        }
+
+        this.destroyMonthCharts();
+        [distanceEl, sportEl].forEach((el) => {
+            el.classList.remove('stats-chart-empty');
+            el.textContent = '';
+        });
+
+        if (typeof Highcharts === 'undefined') {
+            this.monthChartPlaceholder('gpxMonthDistanceChart', 'Graf se nepodařilo načíst (Highcharts není dostupný).');
+            this.monthChartPlaceholder('gpxMonthSportChart', 'Graf se nepodařilo načíst (Highcharts není dostupný).');
+
+            return null;
+        }
+
+        Ui.initHighcharts();
+        this.drawMonthDistanceChart(stats);
+        this.drawMonthSportChart(stats);
+
+        return true;
+    },
+
+    /** Graf 1: kumulativní vzdálenost v měsíci (jen dny s aktivitou). */
+    drawMonthDistanceChart(stats) {
+        if (!stats.by_day.length) {
+            this.monthChartPlaceholder('gpxMonthDistanceChart', 'V tomto měsíci nejsou data.');
+
+            return null;
+        }
+
+        const monthName = Ui.MONTH_NAMES[this.state.month] || '';
+
+        this.monthCharts.distance = Highcharts.chart('gpxMonthDistanceChart', {
+            chart: {
+                type: 'area',
+                height: this.MONTH_CHART_HEIGHT,
+                backgroundColor: 'transparent',
+                spacing: [8, 12, 6, 6]
+            },
+            title: { text: null },
+            xAxis: {
+                categories: stats.by_day.map((day) => day.day + '.'),
+                tickLength: 0,
+                labels: { style: { fontSize: '10px' } }
+            },
+            yAxis: {
+                min: 0,
+                title: { text: 'km' },
+                labels: { style: { fontSize: '10px' } }
+            },
+            tooltip: {
+                formatter: function () {
+                    const day = stats.by_day[this.index] || null;
+
+                    if (!day) {
+                        return false;
+                    }
+
+                    const parts = [
+                        Ui.fmtDistance(day.distance_m) || '0 km',
+                        'celkem ' + (Ui.fmtDistance(day.cumulative_m) || '0 km')
+                    ];
+
+                    return '<b>' + day.day + '. ' + monthName + '</b><br>' + parts.join(' · ');
+                }
+            },
+            legend: { enabled: false },
+            plotOptions: {
+                area: {
+                    lineWidth: 2,
+                    color: '#0d6efd',
+                    fillColor: 'rgba(13, 110, 253, .12)',
+                    marker: { enabled: true, radius: 3 },
+                    animation: false
+                }
+            },
+            credits: { enabled: true },
+            accessibility: {
+                enabled: true,
+                description: 'Kumulativní vzdálenost v průběhu měsíce.'
+            },
+            series: [{
+                name: 'Kumulativně',
+                data: stats.by_day.map((day) => Math.round(day.cumulative_m / 100) / 10)
+            }]
+        });
+
+        return this.monthCharts.distance;
+    },
+
+
+    /** Graf 2: vzdálenost podle sportu v měsíci (sloupce). */
+    drawMonthSportChart(stats) {
+        const total = stats.by_sport.reduce((sum, row) => sum + row.distance_m, 0);
+
+        if (!stats.by_sport.length) {
+            this.monthChartPlaceholder('gpxMonthSportChart', 'V tomto měsíci nejsou data.');
+
+            return null;
+        }
+
+        if (total <= 0) {
+            this.monthChartPlaceholder('gpxMonthSportChart', 'Aktivity v tomto měsíci nemají vzdálenost.');
+
+            return null;
+        }
+
+        const self = this;
+
+        this.monthCharts.sport = Highcharts.chart('gpxMonthSportChart', {
+            chart: {
+                type: 'column',
+                height: this.MONTH_CHART_HEIGHT,
+                backgroundColor: 'transparent',
+                spacing: [8, 12, 6, 6]
+            },
+            title: { text: null },
+            xAxis: {
+                categories: stats.by_sport.map((row) => row.label),
+                tickLength: 0,
+                labels: {
+                    rotation: stats.by_sport.length > 4 ? -30 : 0,
+                    style: { fontSize: '10px' }
+                }
+            },
+            yAxis: {
+                min: 0,
+                title: { text: 'km' },
+                labels: { style: { fontSize: '10px' } }
+            },
+            tooltip: {
+                formatter: function () {
+                    const row = stats.by_sport[this.index] || null;
+
+                    if (!row) {
+                        return false;
+                    }
+
+                    const parts = [Ui.fmtDistance(row.distance_m) || '0 km'];
+
+                    if (row.duration_s > 0) {
+                        parts.push(Ui.fmtTime(row.duration_s));
+                    }
+
+                    parts.push(self.countLabel(row.count));
+
+                    return '<b>' + row.label + '</b><br>' + parts.join(' · ');
+                }
+            },
+            legend: { enabled: false },
+            plotOptions: {
+                column: {
+                    borderWidth: 0,
+                    borderRadius: 3,
+                    animation: false,
+                    dataLabels: {
+                        enabled: true,
+                        formatter: function () {
+                            return this.y > 0 ? self.number(this.y) + ' km' : '';
+                        },
+                        style: { fontSize: '10px', fontWeight: 'normal' }
+                    }
+                }
+            },
+            credits: { enabled: true },
+            accessibility: {
+                enabled: true,
+                description: 'Vzdálenost podle sportů v zobrazeném měsíci.'
+            },
+            series: [{
+                name: 'Vzdálenost',
+                data: stats.by_sport.map((row, index) => ({
+                    y: Math.round(row.distance_m / 100) / 10,
+                    color: this.SPORT_COLORS[index % this.SPORT_COLORS.length]
+                }))
+            }]
+        });
+
+        return this.monthCharts.sport;
     }
 };
-
-
-
 
