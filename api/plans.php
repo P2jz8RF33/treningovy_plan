@@ -1,6 +1,6 @@
 <?php
 /**
- * API – p  lány tréninků (plans + generované plan_days).
+ * API – plány tréninků (plans + generované plan_days).
  *
  * GET                          ... seznam plánů uživatele
  *                                  (id, name, date_from, date_to, is_default, created_at)

@@ -1,5 +1,5 @@
 /* =============================================================
-   Tréninkové pl  ány – vlastní styly (světlé, minimalistické)
+   Tréninkové plány – vlastní styly (světlé, minimalistické)
    ============================================================= */
 
 :root {
@@ -100,7 +100,7 @@ body {
  * Záměrně `outline`, a ne border/box-shadow:
  *  - kreslí se VNĚ buňky (na pozadí stránky), takže nepřebíjí barvu splnění
  *    (bg-success/warning/danger-subtle) ani stavový border z [data-state];
- *  - neúčastní se souboje specificity s [data-state="done|pending|missed"]
+ *  - neúčastní se souboje specificity s [data-state="trained|planned|missed"]
  *    ani s .is-selected, takže dnešek nezmizí ani na barevném, ani na
  *    vybraném dni (dřív měl stejnou specificitu a prohrával);
  *  - outline-offset drží odstup, takže prstenec nesplyne s barevným rámečkem
@@ -192,17 +192,25 @@ button.calendar-day:not(:disabled):hover {
     top: 4.75rem;
 }
 
-/* ---------- kalendář: stav dne (fáze 12) ---------- */
+/* ---------- kalendář: stav dne (fáze 12, barvy upravené ve fázi 22) ---------- */
+/*
+ * Zadání: není odtrénovaný žádný trénink -> červená, aspoň jeden -> žlutá,
+ * naplánované do budoucna -> bílá. Stav počítá Calendar.dayState() a buňka ho
+ * nese v `data-state`; tady se jen maluje (a `is-*` třída z STATE_CLASSES drží
+ * sémantiku pro testy).
+ */
 
 /* vlastní barvy mají přednost před .calendar-day i hoverem z bootstrapu */
-.calendar-day[data-state="done"] {
-    background-color: var(--bs-success-bg-subtle, #d1e7dd);
-    border-color: var(--bs-success, #198754);
-}
-
-.calendar-day[data-state="pending"] {
+.calendar-day[data-state="trained"] {
     background-color: var(--bs-warning-bg-subtle, #fff3cd);
     border-color: var(--bs-warning, #ffc107);
+}
+
+/* naplánováno do budoucna – bílá (explicitně, aby ji nepřebila šedá
+   z .is-other-month / :disabled, když se buňka znovu použije) */
+.calendar-day[data-state="planned"] {
+    background-color: #fff;
+    border-color: var(--app-border, #dee2e6);
 }
 
 .calendar-day[data-state="missed"] {
@@ -285,7 +293,8 @@ button.calendar-day:not(:disabled):hover {
     border-radius: .5rem;
 }
 
-/* splněný trénink je zelený stejně jako den v kalendáři */
+/* splněný trénink v modalu je zelený (den v kalendáři je žlutý, jakmile je
+   splněn aspoň jeden trénink – fáze 22) */
 .day-training-card.is-completed {
     background-color: var(--bs-success-bg-subtle, #d1e7dd);
     border-color: var(--bs-success, #198754);
