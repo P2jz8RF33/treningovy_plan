@@ -8,6 +8,7 @@
 --    sql/gpx_alias.sql       - aliasy sportů z GPX/TCX
 --    sql/gpx_activities.sql  - gpx_activities (aktivity z hodinek,
 --                              vlastní tabulka mimo plánovač)
+--    sql/gpx_activity_points.sql - body tras GPX aktivit (mapy, fáze 23)
 -- =============================================================
 
 SET NAMES utf8mb4;
