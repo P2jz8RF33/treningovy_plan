@@ -75,6 +75,8 @@ $hrZoneLabel = static function (array $band, int $index): string {
     <link rel="stylesheet" href="<?= $asset('/vendor/bootstrap/css/bootstrap.min.css') ?>">
     <link rel="stylesheet" href="<?= $asset('/vendor/bootstrap-icons/bootstrap-icons.css') ?>">
     <link rel="stylesheet" href="<?= $asset('/vendor/dropzone/dropzone.min.css') ?>">
+    <!-- Leaflet 1.9.4 (fáze 23) – mapy tras z GPX bodů; knihovna je lokálně -->
+    <link rel="stylesheet" href="<?= $asset('/vendor/leaflet/leaflet.css') ?>">
     <link rel="stylesheet" href="<?= $asset('/assets/css/app.css') ?>">
 	<link rel="apple-touch-icon" sizes="180x180" href="/favicons/apple-touch-icon.png">
 	<link rel="icon" type="image/png" sizes="32x32" href="/favicons/favicon-32x32.png">
@@ -408,6 +410,33 @@ $hrZoneLabel = static function (array $band, int $index): string {
                     </div>
                 </div>
             </div>
+
+            <!--
+                mapa měsíce (fáze 23) – dole pod statistikami: všechny trasy
+                aktivit zobrazeného měsíce. Kreslí ho GpxCalendar.renderMonthMap(),
+                hover nad aktivitou v mřížce zvýrazní její trasu a naopak.
+            -->
+            <div class="col-12" id="gpxMonthMapCard" style="display:none">
+                <div class="card">
+                    <div class="card-header py-2 d-flex flex-wrap align-items-center justify-content-between gap-2">
+                        <div class="d-flex flex-column">
+                            <span class="small fw-semibold">Mapa měsíce</span>
+                            <span class="text-muted stats-chart-subtitle" id="gpxMonthMapSubtitle">
+                                trasy všech aktivit zobrazeného měsíce
+                            </span>
+                        </div>
+                        <span class="text-muted small">
+                            <i class="bi bi-cursor"></i> najeď na aktivitu v kalendáři nebo na trasu
+                        </span>
+                    </div>
+                    <div class="card-body">
+                        <div id="gpxMonthMap" class="gpx-map gpx-map-month" data-role="gpx-month-map"></div>
+                        <p class="small text-muted mb-0 mt-1 d-none" id="gpxMonthMapEmpty" data-role="gpx-month-map-empty">
+                            Žádné trasy k zobrazení.
+                        </p>
+                    </div>
+                </div>
+            </div>
         </div>
     </div>
 
@@ -415,6 +444,7 @@ $hrZoneLabel = static function (array $band, int $index): string {
         celkové statistiky GPX (fáze 8) – agregace všech aktivit.
         Markup i obsah plní views/gpx_stats.js; data počítá
         GET /api/gpx_stats.php (jedna odpověď = karty, grafy i tabulka).
+        Dole je mapa všech tras (fáze 23) – kreslí ji GpxStats.
     -->
     <div id="view-gpx-stats" style="display:none"></div>
 </main>
@@ -434,6 +464,18 @@ $hrZoneLabel = static function (array $band, int $index): string {
             </div>
             <div class="modal-body">
                 <div id="gpxDayModalList"></div>
+                <!-- souhrn dne (fáze 23): celkový čas a vzdálenost -->
+                <p class="gpx-day-summary mb-0" id="gpxDayModalSummary" data-role="gpx-day-summary"
+                   style="display:none"></p>
+                <!-- mapa všech tras dne (fáze 23) – hover řádek <-> trasa -->
+                <div class="mt-3 d-none" id="gpxDayModalMapWrap" data-role="gpx-day-map-wrap">
+                    <div class="d-flex align-items-center gap-2 mb-1">
+                        <i class="bi bi-map"></i>
+                        <span class="small fw-semibold">Mapa dne</span>
+                        <span class="text-muted small">– najeď na trasu nebo na aktivitu</span>
+                    </div>
+                    <div id="gpxDayModalMap" class="gpx-map gpx-map-day" data-role="gpx-day-map"></div>
+                </div>
             </div>
             <div class="modal-footer">
                 <button type="button" class="btn btn-light" data-bs-dismiss="modal">Zavřít</button>
@@ -485,6 +527,16 @@ $hrZoneLabel = static function (array $band, int $index): string {
                 </div>
 
                 <p class="text-muted small mb-0 mt-2" id="gpxActivityModalNote"></p>
+
+                <!-- mapa trasy (fáze 23) – zobrazí se jen když má aktivita uložené body -->
+                <div class="mt-3 d-none" id="gpxActivityModalMapWrap" data-role="gpx-activity-map-wrap">
+                    <div class="d-flex align-items-center gap-2 mb-1">
+                        <i class="bi bi-map"></i>
+                        <span class="small fw-semibold">Mapa trasy</span>
+                        <span class="text-muted small" id="gpxActivityModalMapMeta"></span>
+                    </div>
+                    <div id="gpxActivityModalMap" class="gpx-map gpx-map-detail" data-role="gpx-activity-map"></div>
+                </div>
             </div>
             <div class="modal-footer">
                 <button type="button" class="btn btn-light" data-bs-dismiss="modal">Zavřít</button>
@@ -607,22 +659,28 @@ $hrZoneLabel = static function (array $band, int $index): string {
 </div>
 
 <!--
-    modal nové aktivity (fáze 2/4) – markup drží index.php, logiku (otevření,
-    reset, dropzone, parsování souboru, uložení) má assets/js/modals/activity.js.
+    modal nové aktivity (fáze 2/4, dvousloupcové rozložení fáze 23) – markup
+    drží index.php, logiku (otevření, reset, dropzone, parsování souboru,
+    mapa trasy, uložení) má assets/js/modals/activity.js.
     Nahraný GPX/TCX se posílá na POST /api/activity_parse.php, který vrátí
-    summary z ActivityParseru – tím se vyplní formulář, banner a hlášky.
-    Uložení posílá summary do tabulky gpx_activities (vlastní GPX data, mimo
-    plánovač – nic se nepropisuje do tréninků).
+    summary z ActivityParseru (+ body trasy) – tím se vyplní formulář, banner,
+    hlášky a mapa. Uložení posílá summary i body do tabulek gpx_activities
+    a gpx_activity_points (vlastní GPX data, mimo plánovač).
 -->
 <div class="modal fade" id="addActivityModal" tabindex="-1" aria-labelledby="addActivityModalTitle" aria-hidden="true">
-    <div class="modal-dialog modal-dialog-centered modal-lg modal-dialog-scrollable modal-fullscreen-md-down">
+    <div class="modal-dialog modal-dialog-centered modal-xl modal-dialog-scrollable modal-fullscreen-md-down">
         <div class="modal-content">
             <div class="modal-header">
                 <h5 class="modal-title" id="addActivityModalTitle">Nová aktivita</h5>
                 <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Zavřít"></button>
             </div>
 
-            <!-- .modal-body je zároveň plocha pro drag&drop (overlay níže) -->
+            <!--
+                .modal-body je zároveň plocha pro drag&drop (overlay níže) a drží
+                dvousloupcové rozložení (fáze 23): vlevo formulář, vpravo zdroj
+                dat (dropzone) a pod ním mapa trasy. Dropzone i první sada údajů
+                jsou tak vidět bez scrollování.
+            -->
             <div class="modal-body" id="addActivityBody">
                 <!-- overlay: zobrazí ho třída .dragging-over na .modal-body -->
                 <div class="activity-drop-overlay" aria-hidden="true">
@@ -630,16 +688,10 @@ $hrZoneLabel = static function (array $band, int $index): string {
                     <span>Přetáhni sem GPX/TCX</span>
                 </div>
 
-                <!-- banner zdroje dat – plní se po úspěšném parsování souboru -->
-                <div id="activitySourceBanner" class="alert alert-info d-none" role="status" style="display:none"></div>
-
-                <!-- chyba parseru (poškozený / nepodporovaný soubor) -->
-                <div id="activityParseError" class="alert alert-danger d-none" role="alert" style="display:none"></div>
-
-                <!-- hlášky parseru (víc sportů, chybějící HR…) – uživatel může pokračovat -->
-                <div id="activityParseWarnings" class="alert alert-warning d-none" role="alert" style="display:none"></div>
-
-                <form id="addActivityForm" novalidate>
+                <div class="row g-3 activity-layout">
+                    <!-- levý sloupec: formulář -->
+                    <div class="col-12 col-lg-7">
+                        <form id="addActivityForm" novalidate>
                     <!-- povinné údaje -->
                     <div class="row g-3">
                         <div class="col-12 col-md-4">
@@ -792,25 +844,56 @@ $hrZoneLabel = static function (array $band, int $index): string {
                             </div>
                         </div>
                     </div>
-                </form>
+                        </form>
+                    </div>
 
-                <!-- zdroj dat: dropzone info + výběr souboru (soubor se hned parsuje) -->
-                <div class="activity-source mt-3">
-                    <div class="d-flex align-items-center gap-2 mb-1">
-                        <i class="bi bi-file-earmark-arrow-up"></i>
-                        <span class="small fw-semibold">Zdroj dat</span>
+                    <!--
+                        pravý sloupec (fáze 23): dropzone nahoře, pod ním hlášky
+                        k souboru a mapa trasy. Dropzone je zároveň klikací plocha –
+                        otevře výběr souboru (drag & drop funguje nad celým modalem).
+                    -->
+                    <div class="col-12 col-lg-5">
+                        <div class="activity-source activity-dropzone" id="activityDropzone"
+                             role="button" tabindex="0" aria-label="Přetáhni sem GPX/TCX nebo vyber soubor">
+                            <div class="d-flex align-items-center gap-2 mb-1">
+                                <i class="bi bi-file-earmark-arrow-up"></i>
+                                <span class="small fw-semibold">Zdroj dat</span>
+                            </div>
+                            <p class="small text-muted mb-2">
+                                Přetáhni sem GPX/TCX (nebo klikni) – formulář se vyplní sám
+                                a v mapě se hned zobrazí trasa. Soubor se nikam neukládá,
+                                jen se z něj přečtou hodnoty a body trasy.
+                            </p>
+                            <div class="d-flex flex-wrap align-items-center gap-2">
+                                <button type="button" class="btn btn-sm btn-outline-primary" id="activityPickFileBtn">
+                                    <i class="bi bi-folder2-open"></i> Vybrat soubor
+                                </button>
+                                <span class="small text-muted text-truncate" id="activityFileName">žádný soubor</span>
+                            </div>
+                            <input type="file" id="activityFileInput" class="d-none" accept=".gpx,.tcx,.xml">
+                        </div>
+
+                        <!-- banner zdroje dat – plní se po úspěšném parsování souboru -->
+                        <div id="activitySourceBanner" class="alert alert-info d-none mt-2" role="status" style="display:none"></div>
+
+                        <!-- chyba parseru (poškozený / nepodporovaný soubor) -->
+                        <div id="activityParseError" class="alert alert-danger d-none mt-2" role="alert" style="display:none"></div>
+
+                        <!-- hlášky parseru (víc sportů, chybějící HR…) – uživatel může pokračovat -->
+                        <div id="activityParseWarnings" class="alert alert-warning d-none mt-2" role="alert" style="display:none"></div>
+
+                        <!-- mapa trasy z nahraného souboru (Leaflet, fáze 23) -->
+                        <div class="activity-map mt-2">
+                            <div class="d-flex align-items-center gap-2 mb-1">
+                                <i class="bi bi-map"></i>
+                                <span class="small fw-semibold">Mapa trasy</span>
+                            </div>
+                            <div id="activityMap" class="gpx-map gpx-map-activity" data-role="activity-map"></div>
+                            <p class="small text-muted mb-0 mt-1" id="activityMapEmpty" data-role="activity-map-empty">
+                                Trasa se zobrazí po nahrání souboru s GPS body.
+                            </p>
+                        </div>
                     </div>
-                    <p class="small text-muted mb-2">
-                        Přetáhni sem GPX/TCX (nebo ho vyber tlačítkem) – formulář se vyplní sám.
-                        Soubor se nikam neukládá, jen se z něj přečtou hodnoty.
-                    </p>
-                    <div class="d-flex flex-wrap align-items-center gap-2">
-                        <button type="button" class="btn btn-sm btn-outline-primary" id="activityPickFileBtn">
-                            <i class="bi bi-folder2-open"></i> Vybrat soubor
-                        </button>
-                        <span class="small text-muted text-truncate" id="activityFileName">žádný soubor</span>
-                    </div>
-                    <input type="file" id="activityFileInput" class="d-none" accept=".gpx,.tcx,.xml">
                 </div>
             </div>
 
@@ -835,8 +918,10 @@ $hrZoneLabel = static function (array $band, int $index): string {
 <script src="<?= $asset('/vendor/dropzone/dropzone.min.js') ?>"></script>
 <script src="<?= $asset('/vendor/highcharts/highcharts.js') ?>"></script>
 <script src="<?= $asset('/vendor/highcharts/modules/accessibility.js') ?>"></script>
+<script src="<?= $asset('/vendor/leaflet/leaflet.js') ?>"></script>
 <script src="<?= $asset('/assets/js/api.js') ?>"></script>
 <script src="<?= $asset('/assets/js/ui.js') ?>"></script>
+<script src="<?= $asset('/assets/js/map.js') ?>"></script>
 <script src="<?= $asset('/assets/js/views/calendar.js') ?>"></script>
 <script src="<?= $asset('/assets/js/views/library.js') ?>"></script>
 <script src="<?= $asset('/assets/js/views/stats.js') ?>"></script>

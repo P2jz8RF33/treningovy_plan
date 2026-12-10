@@ -20,6 +20,12 @@
  * Vyplněná pole se podbarví (třída `is-filled`), aby bylo vidět, co přišlo
  * ze souboru. Uživatel je může dál upravovat – parser se znovu nespouští.
  *
+ * Rozložení (fáze 23): modal je široký (modal-xl) a dvousloupcový – vlevo
+ * formulář, vpravo nahoře dropzone a pod ním mapa trasy. Dropzone i první
+ * sada údajů jsou tak vidět bez scrollování. Jakmile soubor obsahuje GPS
+ * body (`track_points` z parseru), mapa hned vykreslí trasu; body se při
+ * uložení posílají v `track_points` do gpx_activity_points.
+ *
  * *
  * Uložení je záměrně mimo plánovač: aktivita z hodinek se zapíše jen do
  * GPX tabulky, do tréninků (day_trainings) se nepropisuje nic. Kadence se
@@ -48,6 +54,8 @@ const ActivityModal = {
     parsing: false,
     /** Probíhá ukládání? (druhý klik na „Uložit“ se ignoruje) */
     saving: false,
+    /** Instance mapy trasy (GpxMap, fáze 23) – null = mapa není / Leaflet chybí. */
+    map: null,
     /**
      * Pole formuláře -> klíče API (POST /api/gpx_activities.php).
      * Rychlosti jsou ve formuláři v km/h, do API jdou v m/s.
@@ -108,7 +116,10 @@ const ActivityModal = {
             saveBtn: document.getElementById('activitySaveBtn'),
             pickBtn: document.getElementById('activityPickFileBtn'),
             fileInput: document.getElementById('activityFileInput'),
-            fileName: document.getElementById('activityFileName')
+            fileName: document.getElementById('activityFileName'),
+            dropzone: document.getElementById('activityDropzone'),
+            map: document.getElementById('activityMap'),
+            mapEmpty: document.getElementById('activityMapEmpty')
         };
 
         this.modal = new bootstrap.Modal(el);
@@ -136,6 +147,25 @@ const ActivityModal = {
             this.els.pickBtn.addEventListener('click', () => this.pickFile());
         }
 
+        // celý box dropzone je klikací (tlačítko „Vybrat soubor“ je uvnitř,
+        // takže klik na něj nesmí otevřít picker dvakrát)
+        if (this.els.dropzone) {
+            this.els.dropzone.addEventListener('click', (e) => {
+                if (e.target === this.els.pickBtn || (this.els.pickBtn && this.els.pickBtn.contains(e.target))) {
+                    return;
+                }
+
+                this.pickFile();
+            });
+
+            this.els.dropzone.addEventListener('keydown', (e) => {
+                if (e.key === 'Enter' || e.key === ' ') {
+                    e.preventDefault();
+                    this.pickFile();
+                }
+            });
+        }
+
         if (this.els.fileInput) {
             this.els.fileInput.addEventListener('change', async () => {
                 const files = this.els.fileInput.files;
@@ -148,6 +178,15 @@ const ActivityModal = {
         }
 
         this.bindDragEvents();
+
+        // po otevření vzniká mapa – Leaflet potřebuje viditelný kontejner
+        el.addEventListener('shown.bs.modal', () => {
+            const map = this.initMap();
+
+            if (map) {
+                map.invalidate();
+            }
+        });
 
         // po zavření (×, Zrušit, Uložit, Esc) nesmí v modalu zůstat rezidua
         el.addEventListener('hidden.bs.modal', () => this.reset());
@@ -275,6 +314,110 @@ const ActivityModal = {
         this.showBanner('');
         this.showError('');
         this.showWarnings(null);
+        this.resetMap();
+    },
+
+    /* ---------------- mapa trasy (Leaflet, fáze 23) ---------------- */
+
+    /**
+     * Vytvoří mapu nad #activityMap (jednou za otevření modalu).
+     * Když Leaflet chybí, vrátí null a mapa se prostě nekreslí.
+     *
+     * @returns {Object|null} instance GpxMap
+     */
+    initMap() {
+        if (this.map) {
+            return this.map;
+        }
+
+        if (!this.els.map || typeof GpxMap === 'undefined') {
+            return null;
+        }
+
+        this.map = GpxMap.create(this.els.map);
+
+        return this.map;
+    },
+
+    /**
+     * Vykreslí trasu z parseru (`track_points`) a přiblíží mapu.
+     * Bez bodů mapu vyčistí a nechá u ní vysvětlující text.
+     *
+     * @param {Array<Array<number>>|null} points
+     * @returns {number} počet nakreslených bodů (0 = žádná trasa)
+     */
+    drawMap(points) {
+        const map = this.initMap();
+        const cleaned = typeof GpxMap === 'undefined' ? [] : GpxMap.cleanPoints(points);
+
+        if (!map) {
+            return 0;
+        }
+
+        const count = map.setTracks(cleaned.length
+            ? [{ id: 'activity', points: cleaned, color: GpxMap.color(0), weight: 4 }]
+            : []);
+
+        map.fit();
+
+        if (this.els.map) {
+            this.els.map.classList.toggle('is-empty', count === 0);
+        }
+
+        this.setMapText(count
+            ? this.mapSummary(cleaned)
+            : 'Soubor neobsahuje GPS body – trasu nejde zobrazit.');
+
+        return count;
+    },
+
+    /** Text pod mapou: počet bodů a rozsah výšek ('' = výchozí popisek). */
+    mapSummary(points) {
+        const total = points.length;
+        let min = null;
+        let max = null;
+
+        points.forEach((point) => {
+            const ele = Number(point[2]);
+
+            if (!isFinite(ele)) {
+                return;
+            }
+
+            min = min === null ? ele : Math.min(min, ele);
+            max = max === null ? ele : Math.max(max, ele);
+        });
+
+        const parts = ['Trasa: ' + total + ' bodů'];
+
+        if (min !== null && max !== null) {
+            parts.push('výška ' + Math.round(min) + '–' + Math.round(max) + ' m');
+        }
+
+        return parts.join(' · ');
+    },
+
+    /** Popisek pod mapou ('' = výchozí text). */
+    setMapText(text) {
+        if (!this.els.mapEmpty) {
+            return;
+        }
+
+        this.els.mapEmpty.textContent = text || 'Trasa se zobrazí po nahrání souboru s GPS body.';
+    },
+
+    /** Zruší mapu a vrátí placeholder – při zavření modalu / novém souboru. */
+    resetMap(message) {
+        if (this.map) {
+            this.map.destroy();
+            this.map = null;
+        }
+
+        if (this.els.map) {
+            this.els.map.classList.add('is-empty');
+        }
+
+        this.setMapText(message || '');
     },
 
     /* ---------------- sporty ---------------- */
@@ -392,6 +535,9 @@ const ActivityModal = {
             this.showBanner(this.bannerText(filename, data));
             this.showWarnings(data.warnings);
 
+            // mapa hned po parsování (body trasy z ActivityParseru)
+            this.drawMap(data.track_points);
+
             Ui.toast('Soubor „' + filename + '“ načten.', 'success');
         } catch (e) {
             const reason = String(e && e.message ? e.message : e).replace(/\.\s*$/, '');
@@ -403,6 +549,7 @@ const ActivityModal = {
             this.showBanner('');
             this.showWarnings(null);
             this.showError('Soubor se nepodařilo přečíst: ' + reason + '. Vyplň data ručně.');
+            this.resetMap('Soubor se nepodařilo přečíst – trasa není k dispozici.');
         } finally {
             Ui.loading(this.els.content, false);
             this.parsing = false;
@@ -797,6 +944,14 @@ const ActivityModal = {
             data.raw_analysis_json = this.parsed.raw_analysis_json;
             data.analysis_version = this.parsed.raw_analysis_json.version || null;
         }
+
+        // GPS body trasy (fáze 23) – [lat, lon, ele] z parseru; API je uloží
+        // do gpx_activity_points. Bez bodů se posílá null (žádná trasa).
+        const points = (this.parsed && typeof GpxMap !== 'undefined')
+            ? GpxMap.cleanPoints(this.parsed.track_points)
+            : [];
+
+        data.track_points = points.length ? points : null;
 
         return data;
     },

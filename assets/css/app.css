@@ -1775,3 +1775,98 @@ button.calendar-day:not(:disabled):hover {
 }
 
 
+
+/* ---------- mapy tras z GPX bodů (fáze 23) ---------- */
+
+/* Společný kontejner mapy – výšku drží konkrétní varianta, protože Leaflet
+   si rozměry bere z kontejneru (bez pevné výšky zůstane mapa prázdná). */
+.gpx-map {
+    width: 100%;
+    overflow: hidden;
+    background: #e9ecef;
+    border: 1px solid #dee2e6;
+    border-radius: .5rem;
+}
+
+.gpx-map-activity {
+    height: 260px;
+}
+
+.gpx-map-day {
+    height: 260px;
+}
+
+.gpx-map-detail {
+    height: 300px;
+}
+
+.gpx-map-month {
+    height: 420px;
+}
+
+.gpx-map-stats {
+    height: 460px;
+}
+
+/* mapa bez použitelných bodů je jen šedý rám */
+.gpx-map.is-empty {
+    opacity: .55;
+}
+
+/* Leaflet si jinak přebíjí písmo i rádius – srovnat s okolím */
+.gpx-map .leaflet-container {
+    border-radius: .5rem;
+    font: inherit;
+}
+
+/* dropzone v pravém sloupci modalu nové aktivity (klik = výběr souboru) */
+.activity-dropzone {
+    cursor: pointer;
+    transition: border-color .12s ease, background-color .12s ease;
+}
+
+.activity-dropzone:hover {
+    border-color: #0d6efd;
+    background: #f1f7ff;
+}
+
+.activity-dropzone:focus-visible {
+    outline: 2px solid var(--bs-primary, #0d6efd);
+    outline-offset: 1px;
+}
+
+/* Zvýraznění při hoveru mezi seznamem a mapou: aktivita v buňce kalendáře,
+   řádek v seznamu dne a řádek v rozpadu podle sportu. */
+.gpx-activity.is-highlight {
+    background: #fff3cd;
+    border-color: #ffc107;
+}
+
+.gpx-day-item.is-highlight {
+    border-color: #0d6efd;
+    box-shadow: 0 .125rem .5rem rgba(13, 110, 253, .18);
+}
+
+.stats-table tr.is-highlight > * {
+    background: #e7f1ff;
+}
+
+/* souhrn dne (celkový čas a vzdálenost) v modalu aktivit dne */
+.gpx-day-summary {
+    margin-top: .75rem;
+    font-size: .875rem;
+    color: #495057;
+}
+
+@media (max-width: 991.98px) {
+    .gpx-map-month,
+    .gpx-map-stats {
+        height: 320px;
+    }
+
+    .gpx-map-activity,
+    .gpx-map-day,
+    .gpx-map-detail {
+        height: 240px;
+    }
+}
