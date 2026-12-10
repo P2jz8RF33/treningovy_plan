@@ -118,7 +118,9 @@ const GpxMap = {
             layers: {},
             /** kolik tras je v mapě */
             count: 0,
-            colorIndex: 0
+            colorIndex: 0,
+            /** hranice, které se ještě nepřiblížily (mapa neměla rozměry) */
+            pendingBounds: null
         };
 
         /**
@@ -128,7 +130,12 @@ const GpxMap = {
          * @returns {number} počet nakreslených tras
          */
         state.setTracks = (tracks) => {
-            group.clearLayers();
+            try {
+                group.clearLayers();
+            } catch (e) {
+                // rozbitá vrstva (renderer bez SVG/Canvas) – ať to neshodí celý modal
+            }
+
             state.layers = {};
             state.count = 0;
             state.colorIndex = 0;
@@ -180,8 +187,15 @@ const GpxMap = {
                     layer.on('mouseout', () => track.onLeave(track.id));
                 }
 
-                layer.addTo(group);
-                state.layers[String(track.id)] = { layer: layer, base: base, track: track };
+                try {
+                    layer.addTo(group);
+                } catch (e) {
+                    // prohlížeč bez SVG/Canvas (nebo rozbitý renderer) – trasu
+                    // přeskočíme, zbytek mapy i stránky funguje dál
+                    return;
+                }
+
+                state.layers[String(track.id)] = { layer: layer, base: base, track: track, points: points };
                 state.count += 1;
             });
 
@@ -220,7 +234,9 @@ const GpxMap = {
         };
 
         /**
-         * Přiblíží mapu na všechny trasy. Bez tras zůstane výchozí pohled.
+         * Přiblíží mapu na všechny trasy. Hranice se počítají z uložených
+         * bodů (ne z projekce vrstev), takže funguje i když mapa ještě
+         * nemá rozměry (modal se otevírá, skrytá karta).
          *
          * @returns {boolean} true = něco se přiblížilo
          */
@@ -228,7 +244,11 @@ const GpxMap = {
             let bounds = null;
 
             try {
-                bounds = group.getBounds();
+                bounds = L.latLngBounds([]);
+
+                Object.keys(state.layers).forEach((id) => {
+                    (state.layers[id].points || []).forEach((point) => bounds.extend(point));
+                });
             } catch (e) {
                 bounds = null;
             }
@@ -239,7 +259,24 @@ const GpxMap = {
                 return false;
             }
 
-            state.map.fitBounds(bounds, { padding: [16, 16], maxZoom: 16 });
+            // Kontejner bez rozměrů (modal se ještě otevírá, skrytá karta):
+            // fitBounds by počítal zoom z nulové velikosti a rozbil pohled.
+            // Hranice si pamatujeme a přiblížíme při invalidate().
+            const size = state.map.getSize();
+
+            if (!size || !size.x || !size.y) {
+                state.pendingBounds = bounds;
+
+                return false;
+            }
+
+            try {
+                state.map.fitBounds(bounds, { padding: [16, 16], maxZoom: 16 });
+            } catch (e) {
+                return false;
+            }
+
+            state.pendingBounds = null;
 
             return true;
         };
@@ -250,6 +287,16 @@ const GpxMap = {
                 state.map.invalidateSize();
             } catch (e) {
                 // mapa bez rozměrů (skrytá karta) – zkusí se to při dalším zobrazení
+            }
+
+            // hranice, které se kvůli nulovým rozměrům nepřiblížily
+            if (state.pendingBounds) {
+                try {
+                    state.map.fitBounds(state.pendingBounds, { padding: [16, 16], maxZoom: 16 });
+                    state.pendingBounds = null;
+                } catch (e) {
+                    // zkusí se při dalším invalidate()
+                }
             }
 
             return state;

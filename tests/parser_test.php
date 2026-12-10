@@ -258,6 +258,40 @@ check(
     implode(' | ', $walk['warnings'])
 );
 
+// --- body trasy pro mapu (fáze 23) ---------------------------------
+$track = $walk['track_points'] ?? null;
+
+check('track_points: pole bodů trasy', is_array($track) && count($track) === 50, is_array($track) ? (string) count($track) : gettype($track));
+check(
+    'track_points: bod = [lat, lon, ele]',
+    is_array($track) && is_array($track[0]) && count($track[0]) === 3
+        && abs($track[0][0] - 50.08) < 0.000001 && abs($track[0][1] - 14.43) < 0.000001
+        && $track[0][2] === 250,
+    is_array($track) ? json_encode($track[0] ?? null) : '–'
+);
+check(
+    'track_points: poslední bod = konec trasy',
+    is_array($track) && abs(end($track)[0] - $track[count($track) - 1][0]) < 1e-9
+        && end($track) !== $track[0],
+    is_array($track) ? json_encode(end($track)) : '–'
+);
+check(
+    'track_points: všechny souřadnice v rozsahu a bez [0,0]',
+    is_array($track) && array_reduce($track, function (bool $ok, array $point): bool {
+        return $ok && abs((float) $point[0]) <= 90 && abs((float) $point[1]) <= 180
+            && !((float) $point[0] === 0.0 && (float) $point[1] === 0.0);
+    }, true)
+);
+check(
+    'track_points: bez GPS bodů (treadmill) = prázdné pole',
+    ($tread['track_points'] ?? null) === [],
+    is_array($tread) ? json_encode($tread['track_points'] ?? null) : '–'
+);
+check(
+    'track_points nejsou v raw_analysis_json',
+    !isset($walk['raw_analysis_json']['track_points']) && !isset($walk['raw_analysis_json']['points'])
+);
+
 echo "\n=== 6) GPX s HR v extensions (run-hr.gpx) ===\n";
 
 $run = ActivityParser::parse($fixtures . '/run-hr.gpx', ['sport_map' => $map]);

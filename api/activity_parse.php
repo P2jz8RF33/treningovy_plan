@@ -11,6 +11,8 @@
  *   - Odpověď: { ok: true, data: { data: <summary parseru>, filename: "…" } }
  *     `data` obsahuje stejné klíče jako ukládání (gpx_activities):
  *     activity_date, activity_type_code, duration_s, distance_m, avg_hr, …
+ *     a `track_points` = body trasy pro mapu ([lat, lon, ele]), které modal
+ *     hned vykreslí a při uložení je pošle do gpx_activity_points (fáze 23).
  *
  * Chyby parseru i validace souboru jdou jako 400 s hláškou
  * „Soubor se nepodařilo přečíst: …“ – modal je zobrazí jako alert a uživatel
