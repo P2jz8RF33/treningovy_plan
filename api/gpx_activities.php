@@ -63,6 +63,9 @@ const ACTIVITY_MAX_POINTS = 2000;
 /**
  * Kolik bodů na aktivitu se posílá v seznamu (`?points=1`) – mapa měsíce
  * a mapy ve statistikách jsou malé, 200 bodů na trasu je až až.
+ *
+ * Ořez dělá databáze krokem `CEIL(počet / limit)`, takže se posílá
+ * nejvýš 200 bodů (klidně o pár méně) a první/poslední bod vždy zůstává.
  */
 const ACTIVITY_MAP_POINTS = 200;
 
@@ -272,6 +275,15 @@ switch ($method) {
         );
 
         $stmt->execute(['id' => $id, 'uid' => $userId]);
+
+        // Body trasy už nejsou potřeba: soft delete aktivitu jen schová, ale
+        // tisíce bodů by v DB zůstávaly navěky (a v mapách se stejně neukážou).
+        try {
+            db()->prepare('DELETE FROM gpx_activity_points WHERE activity_id = :id')
+                ->execute(['id' => $id]);
+        } catch (Throwable $e) {
+            // tabulka nemusí existovat (starší DB bez migrace)
+        }
 
         json_ok(['id' => $id, 'is_deleted' => 1]);
 }

@@ -752,7 +752,7 @@ const GpxCalendar = {
             parts.push(Ui.fmtDistance(meters));
         }
 
-        el.textContent = parts.join(': ');
+        el.textContent = parts[0] + ': ' + parts.slice(1).join(' · ');
         el.style.display = '';
 
         return el;
