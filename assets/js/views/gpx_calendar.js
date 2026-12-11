@@ -14,6 +14,9 @@
  *    klik na den = modal se seznamem aktivit dne (#gpxDayModal),
  *  - pod mřížkou souhrn měsíce a karta se statistikami měsíce (#gpxMonthStats:
  *    KPI, HR zóny, kumulativní vzdálenost, vzdálenost podle sportu),
+ *  - mapa měsíce (fáze 23, #gpxMonthMap) dole pod statistikami: všechny trasy
+ *    aktivit měsíce, hover nad aktivitou v mřížce zvýrazní její trasu a naopak,
+ *  - detail aktivity i modal dne mají vlastní mapu (stejné zvýrazňování),
  *  - prázdný měsíc = text „Žádné aktivity…“ a karta statistik se schová.
  *
  * Mřížku nestaví vlastní logikou: používá sdílený helper
@@ -68,6 +71,8 @@ const GpxCalendar = {
     detailCharts: { pace: null, cadence: null },
     detailChartsDrawn: false,
     detailEventsBound: false,
+    /** Mapa trasy v detailu aktivity (GpxMap, fáze 23) – null = ještě není. */
+    activityMap: null,
 
     /** Grafy měsíčních statistik (kreslí se do #gpxMonthStats). */
     monthCharts: { distance: null, sport: null },
@@ -170,7 +175,10 @@ const GpxCalendar = {
             activityZoneTotal: document.getElementById('gpxActivityModalZoneTotal'),
             activityZonesEmpty: document.getElementById('gpxActivityModalZonesEmpty'),
             activityPaceTitle: document.getElementById('gpxActivityPaceTitle'),
-            activityNote: document.getElementById('gpxActivityModalNote')
+            activityNote: document.getElementById('gpxActivityModalNote'),
+            activityMapWrap: document.getElementById('gpxActivityModalMapWrap'),
+            activityMap: document.getElementById('gpxActivityModalMap'),
+            activityMapMeta: document.getElementById('gpxActivityModalMapMeta')
         };
 
         if (this.bound) {
@@ -205,9 +213,16 @@ const GpxCalendar = {
             if (!this.detailChartsDrawn) {
                 this.drawActivityCharts();
             }
+
+            // mapa trasu dostane až po dotazení detailu; tady jen dopočítá
+            // rozměry, protože Leaflet potřebuje viditelný kontejner
+            if (this.activityMap) {
+                this.activityMap.invalidate();
+            }
         });
         this.els.activityModal.addEventListener('hidden.bs.modal', () => {
             this.destroyActivityCharts();
+            this.destroyActivityMap();
             this.pendingDetail = null;
         });
 
@@ -730,6 +745,10 @@ const GpxCalendar = {
         this.renderDetailKpi(activity);
         this.renderDetailZones(this.activityZones(activity));
 
+        // mapa: seznam může nést body (mapa měsíce je načtená s ?points=1),
+        // takže se trasa ukáže hned; detail ji pak nahradí plnou podobou
+        this.drawActivityMap(activity.points || []);
+
         if (els.activityPaceTitle) {
             els.activityPaceTitle.textContent = 'Tempo / rychlost';
         }
@@ -741,7 +760,7 @@ const GpxCalendar = {
         return activity;
     },
 
-    /** Doplní modal z detailu (obsahuje raw_analysis_json). */
+    /** Doplní modal z detailu (obsahuje raw_analysis_json a body trasy). */
     fillActivityDetail(detail) {
         this.fillActivityBase(detail);
 
@@ -756,6 +775,76 @@ const GpxCalendar = {
         }
 
         return detail;
+    },
+
+    /* ---------------- mapa trasy v detailu (fáze 23) ---------------- */
+
+    /**
+     * Vykreslí trasu aktivity do mapy v modalu detailu. Bez bodů mapu
+     * schová (aktivita z indoor souboru žádnou trasu nemá).
+     *
+     * @param {Array<Array<number>>|null} points body [lat, lon, ele]
+     * @returns {number} počet nakreslených tras (0 = mapa schovaná)
+     */
+    drawActivityMap(points) {
+        const wrap = this.els.activityMapWrap;
+        const el = this.els.activityMap;
+        const cleaned = (typeof GpxMap !== 'undefined') ? GpxMap.cleanPoints(points) : [];
+
+        if (!wrap || !el) {
+            return 0;
+        }
+
+        if (!cleaned.length || typeof GpxMap === 'undefined') {
+            this.destroyActivityMap();
+            wrap.classList.add('d-none');
+
+            if (this.els.activityMapMeta) {
+                this.els.activityMapMeta.textContent = '';
+            }
+
+            return 0;
+        }
+
+        const map = this.activityMap || GpxMap.create(el);
+
+        if (!map) {
+            wrap.classList.add('d-none');
+
+            return 0;
+        }
+
+        this.activityMap = map;
+
+        const count = map.setTracks([{
+            id: 'activity',
+            points: cleaned,
+            color: GpxMap.color(0),
+            weight: 4
+        }]);
+
+        map.fit();
+        wrap.classList.remove('d-none');
+
+        if (this.els.activityMapMeta) {
+            this.els.activityMapMeta.textContent = '· ' + cleaned.length + ' bodů trasy';
+        }
+
+        return count;
+    },
+
+    /** Zruší mapu detailu (při zavření modalu / otevření jiné aktivity). */
+    destroyActivityMap() {
+        if (this.activityMap) {
+            this.activityMap.destroy();
+            this.activityMap = null;
+        }
+
+        if (this.els.activityMapWrap) {
+            this.els.activityMapWrap.classList.add('d-none');
+        }
+
+        return null;
     },
 
     /** Chybová hláška v modalu (detail se nepodařilo načíst). */
