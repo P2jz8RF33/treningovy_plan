@@ -77,6 +77,9 @@ const GpxCalendar = {
     /** Grafy měsíčních statistik (kreslí se do #gpxMonthStats). */
     monthCharts: { distance: null, sport: null },
 
+    /** Mapa měsíce (#gpxMonthMap, fáze 23) – instance GpxMap nebo null. */
+    monthMap: null,
+
     /**
      * Podpis dat, ze kterých jsou měsíční grafy nakreslené. `render()` se volá
      * i po `refresh()` a při každém překreslení mřížky; když se data nezměnila,
@@ -164,6 +167,11 @@ const GpxCalendar = {
             monthZoneBar: document.getElementById('gpxMonthZoneBar'),
             monthZoneTotal: document.getElementById('gpxMonthZoneTotal'),
             monthZoneEmpty: document.getElementById('gpxMonthZoneEmpty'),
+
+            // mapa měsíce (fáze 23)
+            monthMapCard: document.getElementById('gpxMonthMapCard'),
+            monthMap: document.getElementById('gpxMonthMap'),
+            monthMapEmpty: document.getElementById('gpxMonthMapEmpty'),
 
             // detail aktivity (fáze 8)
             activityModal: document.getElementById('gpxActivityModal'),
@@ -261,7 +269,7 @@ const GpxCalendar = {
         let error = null;
 
         try {
-            rows = await Api.get('/api/gpx_activities.php', { month: this.monthKey() });
+            rows = await Api.get('/api/gpx_activities.php', { month: this.monthKey(), points: 1 });
         } catch (e) {
             error = e;
         }
@@ -339,6 +347,7 @@ const GpxCalendar = {
         this.renderSummary();
         this.toggleEmpty();
         this.renderMonthStats();
+        this.renderMonthMap();
 
         return grid;
     },
@@ -438,6 +447,12 @@ const GpxCalendar = {
             this.showActivity(activity);
         });
 
+        // hover nad aktivitou zvýrazní její trasu v mapě měsíce (fáze 23)
+        chip.addEventListener('mouseenter', () => this.highlightActivity(activity.id, true));
+        chip.addEventListener('mouseleave', () => this.highlightActivity(activity.id, false));
+        chip.addEventListener('focus', () => this.highlightActivity(activity.id, true));
+        chip.addEventListener('blur', () => this.highlightActivity(activity.id, false));
+
         return chip;
     },
 
@@ -505,6 +520,112 @@ const GpxCalendar = {
         el.style.display = hasAny ? 'none' : '';
 
         return el;
+    },
+
+    /* ---------------- mapa měsíce (fáze 23) ---------------- */
+
+    /**
+     * Vykreslí mapu měsíce: všechny trasy aktivit zobrazeného měsíce.
+     * Karta se schová, když žádná aktivita body trasy nemá (indoor sporty).
+     *
+     * Volá se z render() při každém překreslení mřížky; setTracks() vždycky
+     * začíná na čisté mapě, takže se při změně měsíce nic neduplikuje.
+     *
+     * @returns {Object|null} instance GpxMap (null = bez tras / bez Leafletu)
+     */
+    renderMonthMap() {
+        const card = this.els.monthMapCard;
+        const el = this.els.monthMap;
+
+        if (!card || !el) {
+            return null;
+        }
+
+        const tracks = this.monthMapTracks();
+
+        card.style.display = tracks.length ? '' : 'none';
+
+        if (this.els.monthMapEmpty) {
+            this.els.monthMapEmpty.classList.toggle('d-none', tracks.length > 0);
+        }
+
+        if (!tracks.length || typeof GpxMap === 'undefined') {
+            this.destroyMonthMap();
+
+            return null;
+        }
+
+        const map = this.monthMap || GpxMap.create(el);
+
+        if (!map) {
+            return null;
+        }
+
+        this.monthMap = map;
+
+        // karta je vidět až teď – invalidate() dá mapě rozměry a přiblíží
+        map.setTracks(tracks);
+        map.invalidate();
+        map.fit();
+
+        return map;
+    },
+
+    /**
+     * Trasy měsíce pro mapu: každá aktivita s body = jedna trasa.
+     * Hover nad trasou zvýrazní aktivitu v mřížce a naopak.
+     *
+     * @returns {Array<Object>} tracks pro GpxMap.setTracks()
+     */
+    monthMapTracks() {
+        const list = this.monthList().filter((activity) => Array.isArray(activity.points) && activity.points.length > 1);
+
+        return list.map((activity, index) => ({
+            id: activity.id,
+            points: activity.points,
+            color: GpxMap.color(index),
+            onEnter: (id) => this.highlightActivity(id, true),
+            onLeave: (id) => this.highlightActivity(id, false)
+        }));
+    },
+
+    /**
+     * Zvýrazní aktivitu na obou stranách: trasu v mapě a odpovídající
+     * prvek v mřížce / seznamu dne (stejné `data-activity-id`).
+     *
+     * @param {number|string} id
+     * @param {boolean} on
+     * @returns {number} kolik prvků v DOM se zvýraznilo
+     */
+    highlightActivity(id, on) {
+        if (this.monthMap) {
+            this.monthMap.highlight(id, on);
+        }
+
+        const selector = '[data-activity-id="' + id + '"]';
+        const targets = [];
+
+        [this.els.grid, this.els.dayModalList].forEach((root) => {
+            if (!root) {
+                return;
+            }
+
+            Array.prototype.push.apply(targets, Array.from(root.querySelectorAll(selector)));
+        });
+
+        targets.forEach((target) => target.classList.toggle('is-highlight', !!on));
+
+        return targets.length;
+    },
+
+    /** Zruší mapu měsíce (žádné trasy / odchod z pohledu). */
+    destroyMonthMap() {
+        if (this.monthMap) {
+            this.monthMap.destroy();
+            this.monthMap = null;
+        }
+
+        return null;
     },
 
     /* ---------------- seznam aktivit dne ---------------- */
