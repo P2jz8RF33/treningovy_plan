@@ -1,0 +1,32 @@
+{
+    "dailyWeightSummaries": [],
+    "totalAverage": {
+        "from": 1797033600000,
+        "until": 1797119999999,
+        "weight": null,
+        "bmi": null,
+        "bodyFat": null,
+        "bodyWater": null,
+        "boneMass": null,
+        "muscleMass": null,
+        "physiqueRating": null,
+        "visceralFat": null,
+        "metabolicAge": null
+    },
+    "previousDateWeight": {
+        "date": 1796208034000,
+        "calendarDate": "2026-12-02",
+        "weight": 100500,
+        "bmi": 31.018518518518515,
+        "bodyFat": null,
+        "bodyWater": null,
+        "boneMass": null,
+        "muscleMass": null,
+        "physiqueRating": null,
+        "visceralFat": null,
+        "metabolicAge": null,
+        "timestampGMT": 1796204434000,
+        "weightDelta": 500
+    },
+    "nextDateWeight": null
+}
