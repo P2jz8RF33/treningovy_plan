@@ -18,9 +18,18 @@
  *
  * Vše je vázané na current_user_id(): cizí aktivita se chová jako 404.
  *
- * Body trasy (fáze 23) chodí z modalu jako `track_points` = [[lat, lon, ele], …]
- * (přesně tak je vrací ActivityParser a bere Leaflet) a ukládají se do
+ * Body trasy (fáze 23) chodí z modalu jako `track_points` a ukládají se do
  * tabulky gpx_activity_points – jedna aktivita = jeden až MAX bodů.
+ * Přijímají se dvě podoby:
+ *   - string „lat,lon[,ele];lat,lon[,ele];…“ – tak to posílá web (fáze 24),
+ *   - pole [[lat, lon, ele], …] – původní formát, zůstává kvůli kompatibilitě.
+ *
+ * Proč string: produkční Apache/WAF (mod_security) rozpadá JSON tělo na
+ * jednotlivé argumenty a request s víc než ~1000 z nich odmítne rovnou
+ * (HTML „400 Bad Request“ od Apache, PHP se vůbec nespustí). 1080 bodů jako
+ * pole polí = 3240 argumentů → 400, zatímco stejná data v jednom řetězci
+ * (i 25 kB) projdou. Neposílat proto body trasy ani raw_analysis_json jako
+ * hluboko vnořená pole, ale jako string.
  *
  * Kadence (avg_cadence) je jeden obecný údaj – podle sportu znamená
  * kroky/min (běh, chůze) nebo záběry/min (plavání, veslování); API
@@ -900,12 +909,51 @@ function require_sport(int $sportTypeId): int
 }
 
 /**
+ * Rozbalí body trasy z kompaktního řetězce „lat,lon[,ele];lat,lon[,ele];…“.
+ *
+ * Prázdné položky (např. koncový „;“) se přeskakují; validaci hodnot dělá
+ * až `validate_track_points()` stejně jako u pole.
+ *
+ * @return array<int, array<int, string>>
+ */
+function track_points_from_string(string $raw): array
+{
+    $raw = trim($raw);
+
+    if ($raw === '') {
+        return [];
+    }
+
+    // 2000 bodů × ~30 znaků ≈ 60 kB; víc nemá smysl ani parsovat
+    if (strlen($raw) > 200000) {
+        json_err('Body trasy jsou příliš dlouhé (max 200 000 znaků).', 400);
+    }
+
+    $points = [];
+
+    foreach (explode(';', $raw) as $item) {
+        $item = trim($item);
+
+        if ($item === '') {
+            continue;
+        }
+
+        $points[] = explode(',', $item);
+    }
+
+    return $points;
+}
+
+/**
  * Body trasy z requestu (fáze 23).
  *
  * Návratová hodnota rozlišuje tři stavy:
  *   - null = klíč `track_points` v requestu chybí (u PUT se body nemění),
  *   - []   = explicitně prázdné (trasa se smaže / aktivita ji nemá),
  *   - pole = nové body [[lat, lon, ele], …] k uložení.
+ *
+ * Vstup může být string „lat,lon[,ele];…“ (web, fáze 24 – jeden argument
+ * pro WAF) nebo pole polí (původní formát, kompatibilita a přímé volání API).
  *
  * @param array<string, mixed> $input
  * @return array<int, array{lat: float, lon: float, ele: ?int}>|null
@@ -916,17 +964,23 @@ function validate_track_points(array $input): ?array
         return null;
     }
 
-    if ($input['track_points'] === null) {
+    $raw = $input['track_points'];
+
+    if ($raw === null) {
         return [];
     }
 
-    if (!is_array($input['track_points'])) {
-        json_err('Body trasy musí být pole souřadnic.', 400);
+    if (is_string($raw)) {
+        $raw = track_points_from_string($raw);
+    }
+
+    if (!is_array($raw)) {
+        json_err('Body trasy musí být pole souřadnic nebo text „lat,lon,ele;…“.', 400);
     }
 
     $points = [];
 
-    foreach ($input['track_points'] as $point) {
+    foreach ($raw as $point) {
         if (!is_array($point) || count($point) < 2) {
             json_err('Každý bod trasy musí být [lat, lon] nebo [lat, lon, ele].', 400);
         }

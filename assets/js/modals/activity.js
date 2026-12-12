@@ -940,18 +940,21 @@ const ActivityModal = {
 
         // RAW analýza z parseru (zóny, splity, kola) – ukládá se jen když
         // formulář vznikl z nahraného souboru; ručně zadaná aktivita ji nemá.
+        //
+        // Posílá se jako JSON string (ne objekt): produkční WAF rozpadá JSON
+        // na argumenty a u delších tras (spousta splitů/kol) by request zase
+        // spadl na 400. API string přijímá a dekóduje (opt_raw_json).
         if (this.parsed && this.parsed.raw_analysis_json) {
-            data.raw_analysis_json = this.parsed.raw_analysis_json;
+            data.raw_analysis_json = JSON.stringify(this.parsed.raw_analysis_json);
             data.analysis_version = this.parsed.raw_analysis_json.version || null;
         }
 
-        // GPS body trasy (fáze 23) – [lat, lon, ele] z parseru; API je uloží
-        // do gpx_activity_points. Bez bodů se posílá null (žádná trasa).
-        const points = (this.parsed && typeof GpxMap !== 'undefined')
-            ? GpxMap.cleanPoints(this.parsed.track_points)
-            : [];
-
-        data.track_points = points.length ? points : null;
+        // GPS body trasy (fáze 23) – kompaktní řetězec „lat,lon,ele;…“, ne
+        // pole polí: WAF počítá každé číslo v JSONu jako argument a u 1080
+        // bodů (3240 argumentů) vrátí 400 ještě před PHP. Viz GpxMap.packPoints.
+        data.track_points = (this.parsed && typeof GpxMap !== 'undefined')
+            ? GpxMap.packPoints(this.parsed.track_points)
+            : null;
 
         return data;
     },

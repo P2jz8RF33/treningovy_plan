@@ -367,6 +367,33 @@ const GpxMap = {
     },
 
     /**
+     * Zabalí body trasy do kompaktního řetězce „lat,lon[,ele];lat,lon[,ele]…“.
+     *
+     * Proč ne pole polí: produkční Apache/WAF (mod_security) rozpadá JSON tělo
+     * na jednotlivé argumenty a požadavek s víc než ~1000 z nich odmítne ještě
+     * před PHP (HTML „400 Bad Request“). 1080 bodů × 3 čísla = 3240 argumentů
+     * = 400, i když má tělo jen 29 kB. Jeden řetězec = jeden argument.
+     *
+     * Formát čte `validate_track_points()` v api/gpx_activities.php.
+     *
+     * @param {Array} points body jako [lat, lon] / [lat, lon, ele]
+     * @returns {string|null} null = žádné použitelné body
+     */
+    packPoints(points) {
+        const clean = this.cleanPoints(points);
+
+        if (!clean.length) {
+            return null;
+        }
+
+        return clean
+            .map((point) => (point.length > 2
+                ? point[0] + ',' + point[1] + ',' + Math.round(point[2])
+                : point[0] + ',' + point[1]))
+            .join(';');
+    },
+
+    /**
      * Trasy pro seznam aktivit (každá aktivita = jedna trasa).
      *
      * @param {Array<Object>} activities aktivity s polem `points` a `id`
