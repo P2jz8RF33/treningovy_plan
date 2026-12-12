@@ -7,11 +7,15 @@
  *     aktivity, takže barvy i popisky pásem sedí),
  *   - sloupcový graf vzdálenosti podle měsíců,
  *   - koláčový graf podílu sportů,
- *   - tabulku rozpadu podle sportu (počty, km, čas, stoupání, podíl).
+ *   - tabulku rozpadu podle sportu (počty, km, čas, stoupání, podíl),
+ *   - mapu všech tras (fáze 23, #gpxStatsMap) dole: hover nad sportem
+ *     v rozpadu zvýrazní jeho trasy a hover nad trasou zvýrazní řádek sportu.
  *
- * Data chodí jedním requestem, takže se karty, grafy ani tabulka nemůžou
- * rozejít. Endpoint umí i `?month=YYYY-MM`, ale stránka záměrně zobrazuje
- * celou historii – měsíční souhrn řeší karta pod kalendářem (#gpxMonthStats).
+ * Data chodí jedním requestem (statistiky) + jedním pro body tras
+ * (`/api/gpx_activities.php?points=1`), takže se karty, grafy ani tabulka
+ * nemůžou rozejít. Endpoint umí i `?month=YYYY-MM`, ale stránka záměrně
+ * zobrazuje celou historii – měsíční souhrn řeší karta pod kalendářem
+ * (#gpxMonthStats).
  *
  * Markup si view staví sám (v index.php je jen prázdný #view-gpx-stats),
  * stejně jako Stats – router volá jen activate().
@@ -20,6 +24,14 @@ const GpxStats = {
     /** Cache view + poslední odpověď API (null = ještě nic / chyba). */
     view: null,
     data: null,
+
+    /** Aktivity s body tras (GET /api/gpx_activities.php?points=1). */
+    activities: [],
+
+    /** Mapa všech tras (GpxMap, fáze 23) a rejstřík sport -> id tras. */
+    map: null,
+    sportTrackIds: {},
+    activitySports: {},
 
     /** Ochrana proti doručení starší odpovědi, než je ta poslední. */
     requestId: 0,
@@ -67,13 +79,18 @@ const GpxStats = {
         const seq = ++this.requestId;
 
         try {
-            const data = await Api.get('/api/gpx_stats.php');
+            // statistiky + aktivity s body tras (mapa dole) paralelně
+            const [data, activities] = await Promise.all([
+                Api.get('/api/gpx_stats.php'),
+                Api.get('/api/gpx_activities.php', { points: 1 }).catch(() => [])
+            ]);
 
             if (seq !== this.requestId) {
                 return null;
             }
 
             this.data = data;
+            this.activities = Array.isArray(activities) ? activities : [];
             this.render();
 
             return data;
@@ -97,6 +114,7 @@ const GpxStats = {
             return null;
         }
 
+        this.destroyMap();
         this.view.textContent = '';
 
         const card = this.node('div', 'card');
@@ -115,6 +133,7 @@ const GpxStats = {
         }
 
         this.destroyCharts();
+        this.destroyMap();
         this.view.textContent = '';
 
         const card = this.node('div', 'card stats-empty');
@@ -172,6 +191,7 @@ const GpxStats = {
         }
 
         this.destroyCharts();
+        this.destroyMap();
         this.view.textContent = '';
 
         const totals = this.data.totals || {};
@@ -194,8 +214,10 @@ const GpxStats = {
 
         this.view.appendChild(this.buildChartRow());
         this.view.appendChild(this.buildSportTable());
+        this.view.appendChild(this.buildMapCard());
 
         this.drawCharts();
+        this.drawMap();
 
         return this.view;
     },
@@ -712,6 +734,13 @@ const GpxStats = {
 
         list.forEach((row) => {
             const tr = this.node('tr');
+            tr.setAttribute('data-sport-id', row.sport_type_id === null || row.sport_type_id === undefined
+                ? 'null'
+                : String(row.sport_type_id));
+
+            // hover nad sportem zvýrazní jeho trasy v mapě (fáze 23)
+            tr.addEventListener('mouseenter', () => this.highlightSport(row.sport_type_id, true));
+            tr.addEventListener('mouseleave', () => this.highlightSport(row.sport_type_id, false));
 
             const nameCell = this.node('th');
             nameCell.scope = 'row';
@@ -762,6 +791,176 @@ const GpxStats = {
         card.appendChild(body);
 
         return card;
+    },
+
+
+    /* ---------------- mapa všech tras (fáze 23) ---------------- */
+
+    /** Karta s mapou všech tras (dole pod tabulkou sportů). */
+    buildMapCard() {
+        const card = this.node('div', 'card mt-3');
+        card.id = 'gpxStatsMapCard';
+
+        const head = this.node('div', 'card-header py-2 d-flex flex-wrap align-items-center justify-content-between gap-2');
+        const titles = this.node('div', 'd-flex flex-column');
+        titles.appendChild(this.node('span', 'small fw-semibold', 'Mapa všech tras'));
+        titles.appendChild(this.node(
+            'span',
+            'text-muted stats-chart-subtitle',
+            'najeď na sport v rozpadu – jeho trasy se zvýrazní, a naopak'
+        ));
+        head.appendChild(titles);
+        card.appendChild(head);
+
+        const body = this.node('div', 'card-body');
+        const mapEl = this.node('div', 'gpx-map gpx-map-stats');
+        mapEl.id = 'gpxStatsMap';
+
+        const empty = this.node('p', 'small text-muted mb-0 mt-1', 'Zatím žádné trasy k zobrazení.');
+        empty.id = 'gpxStatsMapEmpty';
+
+        body.append(mapEl, empty);
+        card.appendChild(body);
+
+        return card;
+    },
+
+    /**
+     * Trasy pro mapu: každá aktivita s body = jedna trasa, barva podle sportu
+     * (stejné pořadí jako řádky rozpadu, aby barva seděla s tabulkou).
+     *
+     * @returns {Array<Object>} tracks pro GpxMap.setTracks()
+     */
+    mapTracks() {
+        this.sportTrackIds = {};
+        this.activitySports = {};
+
+        if (typeof GpxMap === 'undefined') {
+            return [];
+        }
+
+        const list = (Array.isArray(this.activities) ? this.activities : [])
+            .filter((activity) => Array.isArray(activity.points) && activity.points.length > 1);
+
+        return list.map((activity) => {
+            const sportKey = activity.sport_type_id === null || activity.sport_type_id === undefined
+                ? 'null'
+                : String(activity.sport_type_id);
+
+            if (!this.sportTrackIds[sportKey]) {
+                this.sportTrackIds[sportKey] = [];
+            }
+
+            this.sportTrackIds[sportKey].push(activity.id);
+            this.activitySports[String(activity.id)] = sportKey;
+
+            return {
+                id: activity.id,
+                points: activity.points,
+                color: this.sportColor(activity.sport_type_id),
+                weight: 2,
+                opacity: 0.75,
+                onEnter: (id) => this.highlightActivitySport(id, true),
+                onLeave: (id) => this.highlightActivitySport(id, false)
+            };
+        });
+    },
+
+    /**
+     * Vykreslí mapu všech tras. Když žádná aktivita body nemá (nebo chybí
+     * Leaflet), karta s mapou se schová – prázdná mapa nemá cenu.
+     *
+     * @returns {Object|null} instance GpxMap
+     */
+    drawMap() {
+        const card = document.getElementById('gpxStatsMapCard');
+        const el = document.getElementById('gpxStatsMap');
+        const empty = document.getElementById('gpxStatsMapEmpty');
+
+        if (!card || !el) {
+            return null;
+        }
+
+        const tracks = this.mapTracks();
+
+        if (!tracks.length) {
+            card.style.display = 'none';
+
+            return null;
+        }
+
+        const map = this.map || GpxMap.create(el);
+
+        if (!map) {
+            card.style.display = 'none';
+
+            return null;
+        }
+
+        this.map = map;
+        card.style.display = '';
+
+        if (empty) {
+            empty.classList.add('d-none');
+        }
+
+        map.setTracks(tracks);
+        map.invalidate();
+        map.fit();
+
+        return map;
+    },
+
+    /** Zruší mapu (před překreslením stránky / při chybě). */
+    destroyMap() {
+        if (this.map) {
+            this.map.destroy();
+            this.map = null;
+        }
+
+        return null;
+    },
+
+    /** Barva sportu podle pořadí v rozpadu (stejná paleta jako koláč). */
+    sportColor(sportTypeId) {
+        const list = Array.isArray(this.data && this.data.by_sport) ? this.data.by_sport : [];
+        const key = sportTypeId === null || sportTypeId === undefined ? 'null' : String(sportTypeId);
+        const index = list.findIndex((row) => (row.sport_type_id === null || row.sport_type_id === undefined
+            ? 'null'
+            : String(row.sport_type_id)) === key);
+
+        return GpxMap.color(index < 0 ? 0 : index);
+    },
+
+    /**
+     * Zvýrazní trasy jednoho sportu v mapě + jeho řádek v rozpadu.
+     *
+     * @param {number|null} sportTypeId
+     * @param {boolean} on
+     * @returns {number} počet zvýrazněných tras
+     */
+    highlightSport(sportTypeId, on) {
+        const key = sportTypeId === null || sportTypeId === undefined ? 'null' : String(sportTypeId);
+        const ids = this.sportTrackIds[key] || [];
+
+        if (this.map) {
+            ids.forEach((id) => this.map.highlight(id, on));
+        }
+
+        if (this.view) {
+            Array.from(this.view.querySelectorAll('[data-sport-id]')).forEach((row) => {
+                if (row.getAttribute('data-sport-id') === key) {
+                    row.classList.toggle('is-highlight', !!on);
+                }
+            });
+        }
+
+        return ids.length;
+    },
+
+    /** Hover nad trasou: zvýrazní sport, ke kterému aktivita patří. */
+    highlightActivitySport(activityId, on) {
+        return this.highlightSport(this.activitySports[String(activityId)] || null, on);
     },
 
 

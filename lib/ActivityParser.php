@@ -36,6 +36,10 @@
  *                      zpracování: source, sport, časy, vzdálenost, rychlosti, HR,
  *                      kadence, výšky, power, teplota, hr_zones, splits, laps
  *                      (NULL = ze souboru se nepodařilo nic spočítat)
+ *   track_points       body trasy pro mapu (fáze 23): pole [lat, lon, ele]
+ *                      (ele chybí, když soubor výšku nemá); max. MAX_TRACK_POINTS
+ *                      bodů, rovnoměrně podvzorkované, souřadnice na 6 míst.
+ *                      Do raw_analysis_json se záměrně nedávají (jsou velké).
  *   warnings           pole hlášek pro uživatele (nejsou to chyby)
  *
  * Chybějící data = NULL + hláška ve warnings. RuntimeException padá jen když
@@ -91,6 +95,17 @@ final class ActivityParser
     /** Verze struktury raw_analysis_json (pro pozdější zpracování). */
     public const ANALYSIS_VERSION = 2;
 
+    /**
+     * Maximum bodů trasy v `track_points` (a tím i v gpx_activity_points).
+     *
+     * 2 000 bodů stačí na plynulou trasu i v detailu (při 6 desetinných
+     * místech je to ~0,1 m) a zároveň to udrží JSON parse odpovědi i zápis
+     * do DB v rozumné velikosti (jedna aktivita = max. ~60 kB bodů).
+     * Delší trasy se rovnoměrně podvzorkují (první a poslední bod zůstávají),
+     * takže tvar trasy i její začátek/konec sedí.
+     */
+    public const MAX_TRACK_POINTS = 2000;
+
     /** Sporty, u kterých nemá cenu věřit názvu a zkusí se odhad z dat. */
     private const VAGUE_SPORTS = ['other', 'unknown', 'workout', 'training', 'activity'];
 
@@ -133,6 +148,12 @@ final class ActivityParser
             : self::parse_gpx($xml, $warnings);
 
         $result = self::assemble($format, $draft, $hrMax, $warnings);
+
+        // Body trasy pro mapu (fáze 23) – jen pro klienta / DB, do
+        // raw_analysis_json se nedávají (jsou velké a nejsou to statistiky).
+        $result['track_points'] = self::track_points(
+            is_array($draft['points'] ?? null) ? $draft['points'] : []
+        );
 
         // mapování sportu na číselník (case/mezery/interpunkce nehrají roli)
         // 1) co napsaly hodinky, 2) když je to jen "Other", odhad z dat
@@ -860,6 +881,91 @@ final class ActivityParser
         }
 
         $warnings[] = 'Soubor neobsahuje časy, dobu trvání nelze spočítat.';
+    }
+
+    // =================================================================
+    // Trasa pro mapu (fáze 23)
+    // =================================================================
+
+    /**
+     * Z trackpointů udělá body trasy pro mapu / gpx_activity_points.
+     *
+     * Formát: `[lat, lon, ele]`, případně `[lat, lon]` když soubor výšku
+     * nemá – přesně to bere Leaflet (`L.latLng([lat, lng, alt])`), takže
+     * klient ani DB nic nepřevádí.
+     *
+     * Body bez pozice (indoor aktivity), nuly a nesmyslné souřadnice se
+     * zahazují. Delší trasy se rovnoměrně podvzorkují na MAX_TRACK_POINTS –
+     * první a poslední bod zůstávají, aby trasa začínala a končila tam,
+     * kde skutečně začala a skončila.
+     *
+     * @param array<int, array<string, mixed>> $points interní body parseru
+     * @return array<int, array<int, float|int>> [[lat, lon, ele], …]
+     */
+    private static function track_points(array $points): array
+    {
+        $clean = [];
+
+        foreach ($points as $point) {
+            if (!is_array($point)) {
+                continue;
+            }
+
+            $lat = $point['lat'] ?? null;
+            $lon = $point['lon'] ?? null;
+
+            if ($lat === null || $lon === null) {
+                continue;
+            }
+
+            $lat = (float) $lat;
+            $lon = (float) $lon;
+
+            // GPS glitch / poškozený soubor
+            if (!is_finite($lat) || !is_finite($lon) || abs($lat) > 90 || abs($lon) > 180) {
+                continue;
+            }
+
+            if ($lat === 0.0 && $lon === 0.0) {
+                continue;
+            }
+
+            $ele = $point['ele'] ?? null;
+            $row = [round($lat, 6), round($lon, 6)];
+
+            if ($ele !== null && is_finite((float) $ele)) {
+                $row[] = (int) round((float) $ele);
+            }
+
+            $clean[] = $row;
+        }
+
+        $total = count($clean);
+        $max   = self::MAX_TRACK_POINTS;
+
+        if ($total <= $max) {
+            return $clean;
+        }
+
+        // rovnoměrné podvzorkování: indexy 0 … total-1 rozprostřené na max bodů
+        $out       = [];
+        $lastIndex = -1;
+
+        for ($i = 0; $i < $max - 1; $i++) {
+            $index = (int) floor($i * ($total - 1) / ($max - 1));
+
+            if ($index === $lastIndex) {
+                continue;
+            }
+
+            $out[]     = $clean[$index];
+            $lastIndex = $index;
+        }
+
+        // poslední bod drží konec trasy, i když ho podvzorkování přeskočilo
+        $out[] = $clean[$total - 1];
+
+        return $out;
     }
 
     // =================================================================

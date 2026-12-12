@@ -11,6 +11,9 @@
 --  Sloupce odpovídají tomu, co vrací ActivityParser (summary
 --  statistiky). raw_analysis_json drží celý výstup parseru
 --  (ANALYSIS_VERSION, sport, zóny, splity, lapy) – BEZ trackpointů.
+--  Body trasy pro mapu jsou od fáze 23 ve vlastní tabulce
+--  gpx_activity_points (sql/gpx_activity_points.sql) – sem se neukládají,
+--  aby seznam aktivit netahal tisíce bodů.
 --
 --  Kadence (avg_cadence) je schválně jeden obecný údaj bez jednotky:
 --  podle sportu znamená kroky/min (běh, chůze) nebo záběry/min

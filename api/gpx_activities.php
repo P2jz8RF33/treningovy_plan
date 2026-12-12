@@ -7,13 +7,20 @@
  *
  * GET    ?month=YYYY-MM ... aktivity měsíce (kalendář „GPX data“)
  * GET    ?from=Y-m-d&to=Y-m-d ... aktivity v rozsahu (oba parametry najednou)
- * GET    ?id=N ... detail včetně raw_analysis_json
+ * GET    ?id=N ... detail včetně raw_analysis_json a `points` (body trasy)
+ * GET    ?points=1 ... k seznamu aktivit přidá `points` (body tras pro mapu,
+ *                      podvzorkované na ACTIVITY_MAP_POINTS bodů na aktivitu)
  * GET    (bez parametrů) ... posledních 500 aktivit
- * POST              ... nová aktivita (JSON)
- * PUT    ?id=N      ... úprava aktivity (JSON, nahrazuje celý záznam)
+ * POST              ... nová aktivita (JSON, volitelně `track_points`)
+ * PUT    ?id=N      ... úprava aktivity (JSON, nahrazuje celý záznam;
+ *                      `track_points` nahradí body trasy, chybí = beze změny)
  * DELETE ?id=N      ... soft delete (is_deleted = 1)
  *
  * Vše je vázané na current_user_id(): cizí aktivita se chová jako 404.
+ *
+ * Body trasy (fáze 23) chodí z modalu jako `track_points` = [[lat, lon, ele], …]
+ * (přesně tak je vrací ActivityParser a bere Leaflet) a ukládají se do
+ * tabulky gpx_activity_points – jedna aktivita = jeden až MAX bodů.
  *
  * Kadence (avg_cadence) je jeden obecný údaj – podle sportu znamená
  * kroky/min (běh, chůze) nebo záběry/min (plavání, veslování); API
@@ -47,6 +54,21 @@ const ACTIVITY_RAW_COLUMNS = ', a.raw_analysis_json';
 /** Maximální počet aktivit v seznamu bez filtru. */
 const ACTIVITY_LIST_LIMIT = 500;
 
+/**
+ * Maximum bodů trasy na jednu aktivitu (stejná mez jako
+ * ActivityParser::MAX_TRACK_POINTS – parser víc bodů nepošle).
+ */
+const ACTIVITY_MAX_POINTS = 2000;
+
+/**
+ * Kolik bodů na aktivitu se posílá v seznamu (`?points=1`) – mapa měsíce
+ * a mapy ve statistikách jsou malé, 200 bodů na trasu je až až.
+ *
+ * Ořez dělá databáze krokem `CEIL(počet / limit)`, takže se posílá
+ * nejvýš 200 bodů (klidně o pár méně) a první/poslední bod vždy zůstává.
+ */
+const ACTIVITY_MAP_POINTS = 200;
+
 $method = strtoupper((string) ($_SERVER['REQUEST_METHOD'] ?? 'GET'));
 require_method('GET', 'POST', 'PUT', 'DELETE');
 
@@ -64,7 +86,11 @@ switch ($method) {
                 json_err('Aktivita nenalezena.', 404);
             }
 
-            json_ok($row);
+            // detail nese i body trasy pro mapu (fáze 23)
+            $activity           = $row;   // fetch_activity() už vrací mapované pole
+            $activity['points'] = fetch_activity_points((int) $row['id']);
+
+            json_ok($activity);
         }
 
         [$from, $to] = activity_range_from_query();
@@ -92,7 +118,21 @@ switch ($method) {
         $stmt = db()->prepare($sql);
         $stmt->execute($params);
 
-        json_ok(array_map('map_activity', $stmt->fetchAll()));
+        $rows       = $stmt->fetchAll();
+        $activities = array_map('map_activity', $rows);
+
+        // ?points=1 – body tras k seznamu (mapa měsíce / statistiky)
+        if (activity_wants_points()) {
+            $byActivity = fetch_points_for_activities(array_map('map_activity_id', $rows));
+
+            foreach ($activities as &$activity) {
+                $activity['points'] = $byActivity[$activity['id']] ?? [];
+            }
+
+            unset($activity);
+        }
+
+        json_ok($activities);
 
     // -------------------------------------------------------------
     // POST – nová aktivita
@@ -123,9 +163,25 @@ switch ($method) {
                  0, NOW(), NOW())'
         );
 
-        $stmt->execute(activity_params($data, $userId));
+        // aktivita + body trasy = jedna transakce (bez bodů by mapa chyběla)
+        $pdo = db();
+        $pdo->beginTransaction();
 
-        json_ok(fetch_activity((int) db()->lastInsertId(), $userId, true));
+        try {
+            $stmt->execute(activity_params($data, $userId));
+
+            $id = (int) $pdo->lastInsertId();
+
+            save_activity_points($id, $data['track_points'] ?? []);
+
+            $pdo->commit();
+        } catch (Throwable $e) {
+            $pdo->rollBack();
+
+            throw $e;
+        }
+
+        json_ok(activity_detail($id, $userId));
 
     // -------------------------------------------------------------
     // PUT – úprava aktivity
@@ -180,7 +236,22 @@ switch ($method) {
 
         $stmt->execute(activity_params($data, $userId) + ['id' => $id]);
 
-        json_ok(fetch_activity($id, $userId, true));
+        // body trasy: chybí-li v requestu `track_points`, zůstanou původní
+        if ($data['track_points'] !== null) {
+            $pdo = db();
+            $pdo->beginTransaction();
+
+            try {
+                save_activity_points($id, $data['track_points']);
+                $pdo->commit();
+            } catch (Throwable $e) {
+                $pdo->rollBack();
+
+                throw $e;
+            }
+        }
+
+        json_ok(activity_detail($id, $userId));
 
     // -------------------------------------------------------------
     // DELETE – soft delete
@@ -204,6 +275,15 @@ switch ($method) {
         );
 
         $stmt->execute(['id' => $id, 'uid' => $userId]);
+
+        // Body trasy už nejsou potřeba: soft delete aktivitu jen schová, ale
+        // tisíce bodů by v DB zůstávaly navěky (a v mapách se stejně neukážou).
+        try {
+            db()->prepare('DELETE FROM gpx_activity_points WHERE activity_id = :id')
+                ->execute(['id' => $id]);
+        } catch (Throwable $e) {
+            // tabulka nemusí existovat (starší DB bez migrace)
+        }
 
         json_ok(['id' => $id, 'is_deleted' => 1]);
 }
@@ -292,6 +372,256 @@ function fetch_activity(int $id, int $userId, bool $withRaw = false): ?array
     $row = $stmt->fetch();
 
     return $row === false ? null : map_activity($row, $withRaw);
+}
+
+/**
+ * Detail aktivity pro odpověď POST/PUT: mapovaná aktivita + body trasy.
+ *
+ * @return array<string, mixed>
+ */
+function activity_detail(int $id, int $userId): array
+{
+    $activity = fetch_activity($id, $userId, true);
+
+    if ($activity === null) {
+        json_err('Aktivita nenalezena.', 404);
+    }
+
+    $activity['points'] = fetch_activity_points($id);
+
+    return $activity;
+}
+
+// =================================================================
+// Pomocné funkce – body trasy (fáze 23, tabulka gpx_activity_points)
+// =================================================================
+
+/**
+ * Chce klient k seznamu aktivit i body tras? (`?points=1`)
+ * Přijímá i `points=true/yes` kvůli ručnímu zkoušení v prohlížeči.
+ */
+function activity_wants_points(): bool
+{
+    $raw = $_GET['points'] ?? null;
+
+    if ($raw === null || $raw === '') {
+        return false;
+    }
+
+    return !in_array(strtolower((string) $raw), ['0', 'false', 'no', 'off'], true);
+}
+
+/** id z řádku aktivity (pro array_map nad fetchAll()). */
+function map_activity_id(array $row): int
+{
+    return (int) $row['id'];
+}
+
+/**
+ * Body trasy jedné aktivity jako [[lat, lon, ele], …] pro Leaflet.
+ *
+ * `ele` se vynechá, když aktivita výšku nemá – klient pak dostane
+ * [lat, lon] a bod bere stejně.
+ *
+ * @param int $activityId
+ * @param int $maxPoints 0 = všechny uložené body
+ * @return array<int, array<int, float|int>>
+ */
+function fetch_activity_points(int $activityId, int $maxPoints = 0): array
+{
+    try {
+        $stmt = db()->prepare(
+            'SELECT lat, lon, ele_m
+               FROM gpx_activity_points
+              WHERE activity_id = :id
+              ORDER BY seq'
+        );
+
+        $stmt->execute(['id' => $activityId]);
+
+        $rows = $stmt->fetchAll();
+    } catch (Throwable $e) {
+        // tabulka ještě není (neběžela migrace) – mapa prostě nebude
+        return [];
+    }
+
+    $points = array_map('map_point_row', $rows);
+
+    return $maxPoints > 0 ? downsample_points($points, $maxPoints) : $points;
+}
+
+/**
+ * Body tras pro víc aktivit najednou (mapa měsíce / statistik).
+ *
+ * Počet bodů na aktivitu omezuje už databáze (ROW_NUMBER + COUNT nad oknem),
+ * takže se do PHP netahají tisíce bodů u každé aktivity – do mapy jich
+ * stačí ACTIVITY_MAP_POINTS.
+ *
+ * @param int[] $activityIds
+ * @param int   $maxPoints na aktivitu
+ * @return array<int, array<int, array<int, float|int>>> id aktivity -> body
+ */
+function fetch_points_for_activities(array $activityIds, int $maxPoints = ACTIVITY_MAP_POINTS): array
+{
+    $ids = array_values(array_unique(array_filter(
+        array_map('intval', $activityIds),
+        static fn (int $id): bool => $id > 0
+    )));
+
+    if ($ids === []) {
+        return [];
+    }
+
+    $limit = max(2, $maxPoints);
+    $in    = implode(',', array_fill(0, count($ids), '?'));
+
+    $sql = 'SELECT activity_id, lat, lon, ele_m
+              FROM (
+                    SELECT activity_id, seq, lat, lon, ele_m,
+                           ROW_NUMBER() OVER (PARTITION BY activity_id ORDER BY seq) AS rn,
+                           COUNT(*) OVER (PARTITION BY activity_id) AS cnt
+                      FROM gpx_activity_points
+                     WHERE activity_id IN (' . $in . ')
+                   ) t
+             WHERE rn = 1
+                OR rn = cnt
+                OR rn % GREATEST(1, CEIL(cnt / ?)) = 0
+             ORDER BY activity_id, seq';
+
+    try {
+        $stmt = db()->prepare($sql);
+
+        $params   = $ids;
+        $params[] = $limit;
+
+        $stmt->execute($params);
+
+        $rows = $stmt->fetchAll();
+    } catch (Throwable $e) {
+        // starší DB bez migrace / bez window funkcí – mapa měsíce nebude
+        return [];
+    }
+
+    $out = [];
+
+    foreach ($rows as $row) {
+        $id = (int) $row['activity_id'];
+
+        if (!isset($out[$id])) {
+            $out[$id] = [];
+        }
+
+        $out[$id][] = map_point_row($row);
+    }
+
+    return $out;
+}
+
+/**
+ * Řádek z gpx_activity_points -> bod pro Leaflet.
+ * DECIMAL chodí z PDO jako string, proto přetypování na float.
+ *
+ * @param array<string, mixed> $row
+ * @return array<int, float|int>
+ */
+function map_point_row(array $row): array
+{
+    $point = [(float) $row['lat'], (float) $row['lon']];
+
+    if ($row['ele_m'] !== null && $row['ele_m'] !== '') {
+        $point[] = (int) $row['ele_m'];
+    }
+
+    return $point;
+}
+
+/**
+ * Rovnoměrné podvzorkování bodů (první a poslední zůstávají) – pro mapy,
+ * kde není potřeba plná hustota.
+ *
+ * @param array<int, array<int, float|int>> $points
+ * @return array<int, array<int, float|int>>
+ */
+function downsample_points(array $points, int $maxPoints): array
+{
+    $total = count($points);
+
+    if ($maxPoints < 2 || $total <= $maxPoints) {
+        return $points;
+    }
+
+    $out       = [];
+    $lastIndex = -1;
+
+    for ($i = 0; $i < $maxPoints - 1; $i++) {
+        $index = (int) floor($i * ($total - 1) / ($maxPoints - 1));
+
+        if ($index === $lastIndex) {
+            continue;
+        }
+
+        $out[]     = $points[$index];
+        $lastIndex = $index;
+    }
+
+    $out[] = $points[$total - 1];
+
+    return $out;
+}
+
+/**
+ * Nahradí body trasy aktivity (delete + dávkový insert).
+ * Volá se uvnitř transakce volajícího.
+ *
+ * @param int   $activityId
+ * @param array<int, array{lat: float, lon: float, ele: ?int}> $points
+ */
+function save_activity_points(int $activityId, array $points): void
+{
+    $pdo = db();
+
+    try {
+        $pdo->prepare('DELETE FROM gpx_activity_points WHERE activity_id = :id')
+            ->execute(['id' => $activityId]);
+    } catch (Throwable $e) {
+        if ($points === []) {
+            return;   // prázdná trasa a chybějící tabulka = není co ukládat
+        }
+
+        throw new RuntimeException(
+            'Tabulka gpx_activity_points chybí – spusť sql/gpx_activity_points.sql.',
+            0,
+            $e
+        );
+    }
+
+    if ($points === []) {
+        return;
+    }
+
+    // po dávkách, ať se vejde limit placeholders v prepared statementu
+    $seq = 0;
+
+    foreach (array_chunk($points, 400) as $chunk) {
+        $values = [];
+        $params = [];
+
+        foreach ($chunk as $i => $point) {
+            // každý řádek má vlastní placeholdery – nativní prepare v MySQL
+            // nedovolí jeden pojmenovaný parametr použít víckrát
+            $values[]         = '(:aid' . $i . ', :seq' . $i . ', :lat' . $i . ', :lon' . $i . ', :ele' . $i . ')';
+            $params['aid' . $i] = $activityId;
+            $params['seq' . $i] = $seq++;
+            $params['lat' . $i] = $point['lat'];
+            $params['lon' . $i] = $point['lon'];
+            $params['ele' . $i] = $point['ele'];
+        }
+
+        $sql = 'INSERT INTO gpx_activity_points (activity_id, seq, lat, lon, ele_m)
+                VALUES ' . implode(', ', $values);
+
+        $pdo->prepare($sql)->execute($params);
+    }
 }
 
 /**
@@ -568,6 +898,76 @@ function require_sport(int $sportTypeId): int
 }
 
 /**
+ * Body trasy z requestu (fáze 23).
+ *
+ * Návratová hodnota rozlišuje tři stavy:
+ *   - null = klíč `track_points` v requestu chybí (u PUT se body nemění),
+ *   - []   = explicitně prázdné (trasa se smaže / aktivita ji nemá),
+ *   - pole = nové body [[lat, lon, ele], …] k uložení.
+ *
+ * @param array<string, mixed> $input
+ * @return array<int, array{lat: float, lon: float, ele: ?int}>|null
+ */
+function validate_track_points(array $input): ?array
+{
+    if (!array_key_exists('track_points', $input)) {
+        return null;
+    }
+
+    if ($input['track_points'] === null) {
+        return [];
+    }
+
+    if (!is_array($input['track_points'])) {
+        json_err('Body trasy musí být pole souřadnic.', 400);
+    }
+
+    $points = [];
+
+    foreach ($input['track_points'] as $point) {
+        if (!is_array($point) || count($point) < 2) {
+            json_err('Každý bod trasy musí být [lat, lon] nebo [lat, lon, ele].', 400);
+        }
+
+        $lat = $point[0] ?? null;
+        $lon = $point[1] ?? null;
+
+        if (!is_numeric($lat) || !is_numeric($lon)) {
+            json_err('Souřadnice bodu trasy musí být čísla.', 400);
+        }
+
+        $lat = (float) $lat;
+        $lon = (float) $lon;
+
+        if (abs($lat) > 90 || abs($lon) > 180) {
+            json_err('Souřadnice bodu trasy je mimo rozsah (-90…90, -180…180).', 400);
+        }
+
+        $ele = null;
+
+        if (array_key_exists(2, $point) && $point[2] !== null && $point[2] !== '') {
+            if (!is_numeric($point[2])) {
+                json_err('Výška bodu trasy musí být číslo.', 400);
+            }
+
+            $ele = (int) round((float) $point[2]);
+
+            if ($ele < -1000 || $ele > 9000) {
+                json_err('Výška bodu trasy je mimo rozsah (-1000…9000 m).', 400);
+            }
+        }
+
+        $points[] = ['lat' => round($lat, 6), 'lon' => round($lon, 6), 'ele' => $ele];
+    }
+
+    if (count($points) > ACTIVITY_MAX_POINTS) {
+        json_err('Trasa má víc než ' . ACTIVITY_MAX_POINTS . ' bodů.', 400);
+    }
+
+    return $points;
+}
+
+/**
  * Zvaliduje vstup z JSON těla a vrátí ho v jednotné podobě.
  *
  * @param array<string, mixed> $input
@@ -673,6 +1073,7 @@ function validate_activity_input(array $input): array
         'max_power_w'       => $maxPower,
         'analysis_version'  => opt_int($input, 'analysis_version', 'Verze analýzy', 1, 32767),
         'raw_analysis_json' => opt_raw_json($input),
+        'track_points'      => validate_track_points($input),
     ];
 }
 
