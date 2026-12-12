@@ -992,9 +992,9 @@ const ActivityModal = {
             return { message: 'Max HR nemůže být menší než průměrné HR.', field: 'actMaxHr' };
         }
 
-        // HR zóny: každá musí být platný čas a součet nesmí přetéct celkový čas
-        let zoneTotal = 0;
-
+        // HR zóny: kontroluje se jen formát času. Součet proti celkovému času
+        // se záměrně nehlídá – do formuláře i do DB jde přesně to, co dal
+        // parser (součet se může o pár sekund rozejít a blokoval by uložení).
         for (const key of this.timeFields.filter((k) => k.indexOf('hr') === 0)) {
             const zone = Ui.parseTimeInput(this.fieldValue(this.formFields[key]));
 
@@ -1004,15 +1004,6 @@ const ActivityModal = {
                     field: this.formFields[key]
                 };
             }
-
-            zoneTotal += zone.value;
-        }
-
-        if (zoneTotal > duration.value + 5) {
-            return {
-                message: 'Součet časů v HR zónách je větší než celkový čas aktivity.',
-                field: 'actHr1'
-            };
         }
 
         if (data.avg_power_w !== null && data.max_power_w !== null && data.max_power_w < data.avg_power_w) {

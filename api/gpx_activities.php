@@ -27,8 +27,10 @@
  * proto žádnou jednotku nevyžaduje ani neukládá.
  *
  * Časy v HR zónách (hr1_s…hr5_s) jsou sekundy; meze zón, se kterými se
- * počítají, drží config.php → HR_ZONES. Součet zón nesmí přetéct
- * duration_s (tolerance 5 s na zaokrouhlení) – hlídá to validace.
+ * počítají, drží config.php → HR_ZONES. Ukládají se přesně tak, jak přišly
+ * z parseru – součet zón se s duration_s neporovnává (parser počítá zóny
+ * z trackpointů a součet se může o pár sekund rozejít; uživateli kvůli tomu
+ * nebudeme blokovat uložení).
  */
 
 declare(strict_types=1);
@@ -1007,18 +1009,15 @@ function validate_activity_input(array $input): array
     }
 
     // Časy v HR zónách (stejné meze jako v config.php → HR_ZONES).
-    // Součet nesmí přetéct celkový čas – tolerance 5 s na zaokrouhlení.
+    // Ukládají se tak, jak přišly – součet proti duration_s se záměrně
+    // nekontroluje: parser počítá zóny z trackpointů a hodnota se může
+    // o pár sekund rozejít (jiné meze zón v době záznamu, HR vzorky navíc).
+    // Uložení kvůli tomu neblokujeme, jinak nejde nahrát jinak platná aktivita.
     $zoneTimes = [];
-    $zoneSum   = 0;
 
     foreach ([1, 2, 3, 4, 5] as $zoneIndex) {
-        $zoneKey              = 'hr' . $zoneIndex . '_s';
-        $zoneTimes[$zoneKey]  = opt_int($input, $zoneKey, 'Čas v HR zóně ' . $zoneIndex, 0, 604800);
-        $zoneSum             += (int) $zoneTimes[$zoneKey];
-    }
-
-    if ($zoneSum > $duration + 5) {
-        json_err('Součet časů v HR zónách je větší než celkový čas aktivity.', 400);
+        $zoneKey             = 'hr' . $zoneIndex . '_s';
+        $zoneTimes[$zoneKey] = opt_int($input, $zoneKey, 'Čas v HR zóně ' . $zoneIndex, 0, 604800);
     }
 
     $avgPower = opt_int($input, 'avg_power_w', 'Průměrný výkon', 0, 3000);

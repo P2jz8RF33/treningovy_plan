@@ -577,6 +577,34 @@ if (!is_dir($realDir)) {
     $notes[] = 'reálná data: ' . count($folders) . ' složek (beh, chuze, kardio, plavani, rotoped, veslování unitr)';
 }
 
+// --- 11) vzorek z gpx_chyba/ – soubor není poškozený, parser ho přečte ------
+// U této aktivity padalo na produkci ukládání (400 „součet zón je větší než
+// čas“). Test hlídá, že data jsou v pořádku a parser z nich dostane rozumné
+// hodnoty – chyba byla ve validaci, ne v souboru.
+$badSample = __DIR__ . '/../gpx_chyba/activity_25311200628.gpx';
+
+if (is_file($badSample)) {
+    echo "\n== gpx_chyba/activity_25311200628.gpx ==\n";
+
+    $sample      = ActivityParser::parse($badSample);
+    $sampleZones = (int) $sample['hr1_s'] + (int) $sample['hr2_s'] + (int) $sample['hr3_s']
+        + (int) $sample['hr4_s'] + (int) $sample['hr5_s'];
+
+    check_same('gpx_chyba: formát gpx', 'gpx', $sample['source_format']);
+    check_same('gpx_chyba: trvání 5232 s (1:27:12)', 5232, $sample['duration_s']);
+    check_same('gpx_chyba: 1080 bodů trasy', 1080, count($sample['track_points']));
+    check_same('gpx_chyba: vzdálenost 4218 m', 4218, $sample['distance_m']);
+    check('gpx_chyba: HR 80 / 118 bpm', $sample['avg_hr'] === 80 && $sample['max_hr'] === 118,
+        $sample['avg_hr'] . ' / ' . $sample['max_hr']);
+    check('gpx_chyba: zóny Z1 5015 s + Z2 217 s', (int) $sample['hr1_s'] === 5015 && (int) $sample['hr2_s'] === 217,
+        $sample['hr1_s'] . ' / ' . $sample['hr2_s']);
+    check('gpx_chyba: součet zón = 5232 s', $sampleZones === 5232, 'součet = ' . $sampleZones);
+    check('gpx_chyba: parser nic nevytkl (soubor je v pořádku)', $sample['warnings'] === [],
+        json_encode($sample['warnings'], JSON_UNESCAPED_UNICODE));
+} else {
+    $notes[] = 'gpx_chyba: vzorek v repu není – test přeskočen';
+}
+
 echo "\n------------------------------------------------------------------\n";
 echo "PASS: $passed, FAIL: $failed\n";
 
