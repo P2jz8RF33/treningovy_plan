@@ -74,6 +74,9 @@ const GpxCalendar = {
     /** Mapa trasy v detailu aktivity (GpxMap, fáze 23) – null = ještě není. */
     activityMap: null,
 
+    /** Aktivita otevřená v detailu (řádek seznamu / odpověď API) – pro Smazat. */
+    currentActivity: null,
+
     /** Grafy měsíčních statistik (kreslí se do #gpxMonthStats). */
     monthCharts: { distance: null, sport: null },
 
@@ -193,7 +196,8 @@ const GpxCalendar = {
             activityNote: document.getElementById('gpxActivityModalNote'),
             activityMapWrap: document.getElementById('gpxActivityModalMapWrap'),
             activityMap: document.getElementById('gpxActivityModalMap'),
-            activityMapMeta: document.getElementById('gpxActivityModalMapMeta')
+            activityMapMeta: document.getElementById('gpxActivityModalMapMeta'),
+            activityDelete: document.getElementById('gpxActivityDeleteBtn')
         };
 
         if (this.bound) {
@@ -234,6 +238,11 @@ const GpxCalendar = {
     bindDetailEvents() {
         if (this.detailEventsBound || !this.els.activityModal) {
             return false;
+        }
+
+        // Smazat aktivitu přímo z detailu (potvrzení + soft delete v API)
+        if (this.els.activityDelete) {
+            this.els.activityDelete.addEventListener('click', () => this.deleteCurrentActivity());
         }
 
         this.els.activityModal.addEventListener('shown.bs.modal', () => {
@@ -976,6 +985,11 @@ const GpxCalendar = {
     fillActivityBase(activity) {
         const els = this.els;
 
+        // aktuální aktivita pro tlačítko Smazat (řádek seznamu i odpověď API)
+        if (activity && activity.id !== null && activity.id !== undefined) {
+            this.currentActivity = activity;
+        }
+
         if (els.activityError) {
             els.activityError.classList.add('d-none');
             els.activityError.textContent = '';
@@ -1124,6 +1138,60 @@ const GpxCalendar = {
         this.detailPlaceholder('gpxActivityCadenceChart', 'Detail se nepodařilo načíst.');
 
         return el;
+    },
+
+    /**
+     * Smaže aktivitu otevřenou v detailu (DELETE ?id=N = soft delete v API).
+     *
+     * Po potvrzení se modal zavře a mřížka měsíce se obnoví stejnou cestou
+     * jako po uložení nové aktivity (refresh()), takže aktivita zmizí
+     * z kalendáře, souhrnu i mapy měsíce.
+     *
+     * @returns {Promise<number|null>} id smazané aktivity (null = zrušeno / chyba)
+     */
+    async deleteCurrentActivity() {
+        const activity = this.currentActivity;
+
+        if (!activity) {
+            return null;
+        }
+
+        const ok = await Ui.confirm(
+            'Smazat aktivitu „' + this.activityName(activity) + '“ ('
+                + Ui.fmtDate(activity.activity_date) + ')?',
+            'Smazat'
+        );
+
+        if (!ok) {
+            return null;
+        }
+
+        const btn = this.els.activityDelete;
+
+        if (btn) {
+            btn.disabled = true;
+        }
+
+        try {
+            await Api.delete('/api/gpx_activities.php?id=' + activity.id);
+            Ui.toast('Aktivita smazána.');
+            this.currentActivity = null;
+
+            if (this.activityModal) {
+                this.activityModal.hide();
+            }
+
+            // obnova pohledu: mřížka, souhrn, statistiky i mapa měsíce
+            this.refresh();
+        } catch (e) {
+            this.showActivityError('Smazání aktivity se nepodařilo: ' + e.message);
+        } finally {
+            if (btn) {
+                btn.disabled = false;
+            }
+        }
+
+        return activity.id;
     },
 
     /** Zóny aktivity jako pole sekund Z1…Z5 (detail i řádek seznamu). */
@@ -1449,7 +1517,7 @@ const GpxCalendar = {
                         }
                     }
                 },
-                credits: { enabled: true },
+                credits: { enabled: false },
                 accessibility: {
                     enabled: true,
                     description: 'Čas na kilometr v jednotlivých kilometrech aktivity.'
@@ -1521,7 +1589,7 @@ const GpxCalendar = {
                     }
                 }
             },
-            credits: { enabled: true },
+            credits: { enabled: false },
             accessibility: {
                 enabled: true,
                 description: 'Průměrná a maximální rychlost aktivity.'
@@ -1594,7 +1662,7 @@ const GpxCalendar = {
                     }
                 }
             },
-            credits: { enabled: true },
+            credits: { enabled: false },
             accessibility: {
                 enabled: true,
                 description: 'Průměrná a maximální kadence aktivity.'
@@ -2208,7 +2276,7 @@ const GpxCalendar = {
                     animation: false
                 }
             },
-            credits: { enabled: true },
+            credits: { enabled: false },
             accessibility: {
                 enabled: true,
                 description: 'Kumulativní vzdálenost v průběhu měsíce.'
@@ -2296,7 +2364,7 @@ const GpxCalendar = {
                     }
                 }
             },
-            credits: { enabled: true },
+            credits: { enabled: false },
             accessibility: {
                 enabled: true,
                 description: 'Vzdálenost podle sportů v zobrazeném měsíci.'

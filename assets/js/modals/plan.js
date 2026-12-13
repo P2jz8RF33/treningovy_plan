@@ -67,7 +67,6 @@ const PlanModal = {
             '            <div class="invalid-feedback">Zadej datum do.</div>',
             '          </div>',
             '        </div>',
-            '        <div class="form-text mt-2">Pro každý den období se vygeneruje den plánu.</div>',
             '        <div class="alert alert-danger d-none mt-3 mb-0" data-role="error" role="alert"></div>',
             '      </div>',
             '      <div class="modal-footer">',

@@ -86,15 +86,16 @@ $hrZoneLabel = static function (array $band, int $index): string {
 <body>
 
 <!--
-    Navbar (fáze 18) – tři zóny:
-      vlevo    značka (ikona + text)
-      uprostřed výběr aktuálního plánu – mimo collapse, takže je vidět i na mobilu
-      vpravo   „+“ (rychlá akce), dropdown Akce plánu, dropdown Zobrazení,
-               dropdown uživatele s odhlášením
+    Hlavní navbar (přepracování UI):
+      vlevo     značka (logo + název)
+      za ní     dva dropdowny – „Tréninkové plány | Knihovna | Statistiky“
+                a „GPX data | Statistiky GPX“ (dřív jeden dropdown Zobrazení)
+      vpravo    „Přidat GPX“ (nová aktivita) a úplně vpravo menu uživatele
 
-    ID prvků zůstala stejná jako před reorganizací, takže handlery v
-    assets/js/app.js (initNavbar) fungují beze změny logiky. Akce plánu a
-    Zobrazení jsou nově v droppownech – na < lg je schová hamburger.
+    Výběr aktuálního plánu ani Akce plánu v navbaru nejsou – týkají se jen
+    plánování, takže mají vlastní lištu v kalendáři (#calendarToolbar níže).
+    ID prvků zůstala stejná, takže handlery v assets/js/app.js (initNavbar)
+    fungují beze změny logiky.
 -->
 <nav id="mainNavbar" class="navbar navbar-expand-lg navbar-light bg-white border-bottom fixed-top py-2">
     <div class="container-fluid d-flex align-items-center gap-2">
@@ -105,57 +106,140 @@ $hrZoneLabel = static function (array $band, int $index): string {
             <span class="d-none d-md-inline">Tréninkové plány</span>
         </a>
 
-        <!-- uprostřed: aktuální plán (vždy viditelný, i na mobilu) -->
-        <div id="planBar" class="d-flex justify-content-center flex-grow-1">
-            <div class="dropdown" id="planDropdown">
-                <button type="button" id="planDropdownBtn"
-                        class="btn btn-sm btn-light border dropdown-toggle text-truncate"
-                        data-bs-toggle="dropdown" aria-expanded="false">
-                    <span class="text-muted d-none d-sm-inline">Aktuální plán:</span>
-                    <span id="planDropdownLabel">žádný</span>
-                </button>
-                <ul class="dropdown-menu" id="plansDropdownMenu">
-                    <li><span class="dropdown-item-text small text-muted">Zatím žádné plány</span></li>
-                </ul>
-            </div>
-        </div>
-
-        <!-- hamburger: jen na < lg, otevírá pravou část -->
+        <!-- hamburger: jen na < lg, otevírá menu i akce vpravo -->
         <button class="navbar-toggler" type="button"
                 data-bs-toggle="collapse" data-bs-target="#mainNavbarContent"
                 aria-controls="mainNavbarContent" aria-expanded="false" aria-label="Menu">
             <span class="navbar-toggler-icon"></span>
         </button>
 
-        <!-- vpravo: akce plánu / zobrazení / uživatel -->
-        <div class="collapse navbar-collapse flex-grow-0" id="mainNavbarContent">
+        <div class="collapse navbar-collapse" id="mainNavbarContent">
 
-            <ul class="navbar-nav flex-row flex-wrap align-items-center gap-1" id="mainMenu">
+            <ul class="navbar-nav flex-row flex-wrap align-items-center gap-1 me-auto" id="mainMenu">
 
-                <!-- rychlá akce: nová aktivita (fáze 2/4) – otevírá modal #addActivityModal;
-                     na mobilu jen ikona, text „Přidat“ se schová -->
-                <li class="nav-item">
-                    <button type="button" id="btnAddActivity"
-                            class="btn btn-sm btn-primary px-2" title="Přidat aktivitu">
-                        <i class="bi bi-plus-lg"></i><span class="d-none d-sm-inline ms-1">Přidat</span>
-                    </button>
-                </li>
-
-                <!-- rychlá akce: nový plán na jeden klik (stejný handler jako v Akcích) -->
-                <li class="nav-item">
-                    <button type="button" id="btnNewPlanQuick"
-                            class="btn btn-sm btn-primary px-2" title="Nový plán">
-                        <i class="bi bi-plus-lg"></i>
-                    </button>
-                </li>
-
-                <!-- a) Akce plánu -->
+                <!-- a) plánování: kalendář / knihovna / statistiky -->
                 <li class="nav-item dropdown">
+                    <button type="button" id="viewDropdownBtn"
+                            class="btn btn-sm btn-light nav-icon-btn dropdown-toggle"
+                            data-bs-toggle="dropdown" aria-expanded="false" title="Tréninkové plány">
+                        <i class="bi bi-calendar3" id="viewDropdownIcon"></i>
+                        <span class="d-none d-lg-inline ms-1" id="viewDropdownLabel">Tréninkové plány</span>
+                    </button>
+                    <ul class="dropdown-menu" id="viewDropdownMenu"
+                        aria-labelledby="viewDropdownBtn">
+                        <li>
+                            <a class="dropdown-item" href="#/kalendar" data-route="#/kalendar">
+                                <i class="bi bi-calendar3"></i>Tréninkové plány
+                            </a>
+                        </li>
+                        <li>
+                            <a class="dropdown-item" href="#/treninky" data-route="#/treninky">
+                                <i class="bi bi-collection"></i>Knihovna
+                            </a>
+                        </li>
+                        <li>
+                            <a class="dropdown-item" href="#/stats" data-route="#/stats">
+                                <i class="bi bi-bar-chart-line"></i>Statistiky
+                            </a>
+                        </li>
+                    </ul>
+                </li>
+
+                <!-- b) GPX: data / statistiky -->
+                <li class="nav-item dropdown">
+                    <button type="button" id="gpxViewDropdownBtn"
+                            class="btn btn-sm btn-light nav-icon-btn dropdown-toggle"
+                            data-bs-toggle="dropdown" aria-expanded="false" title="GPX">
+                        <i class="bi bi-activity" id="gpxViewDropdownIcon"></i>
+                        <span class="d-none d-lg-inline ms-1" id="gpxViewDropdownLabel">GPX</span>
+                    </button>
+                    <ul class="dropdown-menu" id="gpxViewDropdownMenu"
+                        aria-labelledby="gpxViewDropdownBtn">
+                        <li>
+                            <a class="dropdown-item" href="#/gpx_data" data-route="#/gpx_data">
+                                <i class="bi bi-activity"></i>GPX data
+                            </a>
+                        </li>
+                        <li>
+                            <a class="dropdown-item" href="#/gpx_stats" data-route="#/gpx_stats">
+                                <i class="bi bi-graph-up"></i>Statistiky GPX
+                            </a>
+                        </li>
+                    </ul>
+                </li>
+            </ul>
+
+            <!-- vpravo: „Přidat GPX“ a úplně vpravo menu uživatele -->
+            <div class="d-flex align-items-center gap-1 ms-auto">
+
+                <!-- nová aktivita (fáze 2/4) – otevírá modal #addActivityModal;
+                     „+“ bylo zrušeno, tlačítko má plný popisek -->
+                <button type="button" id="btnAddActivity"
+                        class="btn btn-sm btn-primary px-2" title="Přidat GPX">
+                    <span>Přidat GPX</span>
+                </button>
+
+                <!-- uživatel + odhlášení (úplně vpravo) -->
+                <div class="dropdown">
+                    <button type="button" id="userDropdownBtn"
+                            class="btn btn-sm btn-light nav-icon-btn dropdown-toggle"
+                            data-bs-toggle="dropdown" aria-expanded="false"
+                            title="Přihlášen jako <?= htmlspecialchars($userName, ENT_QUOTES, 'UTF-8') ?>">
+                        <i class="bi bi-person-circle"></i>
+                        <span class="d-none d-lg-inline"><?= htmlspecialchars($userName, ENT_QUOTES, 'UTF-8') ?></span>
+                    </button>
+                    <ul class="dropdown-menu dropdown-menu-end" aria-labelledby="userDropdownBtn">
+                        <li>
+                            <span class="dropdown-item-text small text-muted">Přihlášen jako</span>
+                        </li>
+                        <li>
+                            <span class="dropdown-item-text fw-semibold py-0"><?= htmlspecialchars($userName, ENT_QUOTES, 'UTF-8') ?></span>
+                        </li>
+                        <li><hr class="dropdown-divider"></li>
+                        <li>
+                            <button type="button" class="dropdown-item" id="btnLogout">
+                                <i class="bi bi-box-arrow-right"></i>Odhlásit se
+                            </button>
+                        </li>
+                    </ul>
+                </div>
+            </div>
+        </div>
+    </div>
+</nav>
+
+<main id="app" class="container-fluid pt-5 mt-4">
+    <!--
+        Kalendář (routa #/kalendar) – vlastní lišta na šířku kalendáře:
+          vlevo  výběr aktuálního plánu (přesunutý z hlavního navbaru)
+          vpravo Akce plánu (nový / default / kopie / smazání / sporty)
+        Týká se to jen plánování tréninků, proto to není v hlavním navbaru.
+        Markup drží index.php, obsah lišty plní App.initNavbar()/renderPlans(),
+        mřížku měsíců pak Calendar.init() do #calendarLayout.
+    -->
+    <div id="view-calendar">
+        <div class="card calendar-toolbar mb-3" id="calendarToolbar">
+            <div class="card-body py-2 d-flex flex-wrap align-items-center justify-content-between gap-2">
+                <div id="planBar" class="d-flex align-items-center gap-2">
+                    <span class="text-muted small d-none d-sm-inline">Aktuální plán:</span>
+                    <div class="dropdown" id="planDropdown">
+                        <button type="button" id="planDropdownBtn"
+                                class="btn btn-sm btn-light border dropdown-toggle text-truncate"
+                                data-bs-toggle="dropdown" aria-expanded="false">
+                            <span id="planDropdownLabel">žádný</span>
+                        </button>
+                        <ul class="dropdown-menu" id="plansDropdownMenu">
+                            <li><span class="dropdown-item-text small text-muted">Zatím žádné plány</span></li>
+                        </ul>
+                    </div>
+                </div>
+
+                <div class="dropdown">
                     <button type="button" id="planActionsBtn"
                             class="btn btn-sm btn-light nav-icon-btn dropdown-toggle"
                             data-bs-toggle="dropdown" aria-expanded="false" title="Akce plánu">
                         <i class="bi bi-gear"></i>
-                        <span class="d-none d-lg-inline">Akce</span>
+                        <span class="ms-1">Akce</span>
                     </button>
                     <ul class="dropdown-menu dropdown-menu-end" id="planActionsMenu"
                         aria-labelledby="planActionsBtn">
@@ -190,77 +274,13 @@ $hrZoneLabel = static function (array $band, int $index): string {
                             </button>
                         </li>
                     </ul>
-                </li>
-
-                <!-- b) Zobrazení (hash routy; aktivní položku značí setActiveMenu) -->
-                <li class="nav-item dropdown">
-                    <button type="button" id="viewDropdownBtn"
-                            class="btn btn-sm btn-light nav-icon-btn dropdown-toggle"
-                            data-bs-toggle="dropdown" aria-expanded="false" title="Zobrazení">
-                        <i class="bi bi-grid" id="viewDropdownIcon"></i>
-                        <span class="d-none d-lg-inline" id="viewDropdownLabel">Zobrazení</span>
-                    </button>
-                    <ul class="dropdown-menu dropdown-menu-end" id="viewDropdownMenu"
-                        aria-labelledby="viewDropdownBtn">
-                        <li>
-                            <a class="dropdown-item" href="#/kalendar" data-route="#/kalendar">
-                                <i class="bi bi-calendar3"></i>Tréninkové plány
-                            </a>
-                        </li>
-                        <li>
-                            <a class="dropdown-item" href="#/treninky" data-route="#/treninky">
-                                <i class="bi bi-collection"></i>Knihovna
-                            </a>
-                        </li>
-                        <li>
-                            <a class="dropdown-item" href="#/stats" data-route="#/stats">
-                                <i class="bi bi-bar-chart-line"></i>Statistiky
-                            </a>
-                        </li>
-                        <li>
-                            <a class="dropdown-item" href="#/gpx_data" data-route="#/gpx_data">
-                                <i class="bi bi-activity"></i>GPX data
-                            </a>
-                        </li>
-                        <li>
-                            <a class="dropdown-item" href="#/gpx_stats" data-route="#/gpx_stats">
-                                <i class="bi bi-graph-up"></i>Statistiky GPX
-                            </a>
-                        </li>
-                    </ul>
-                </li>
-
-                <!-- c) Uživatel + odhlášení -->
-                <li class="nav-item dropdown">
-                    <button type="button" id="userDropdownBtn"
-                            class="btn btn-sm btn-light nav-icon-btn dropdown-toggle"
-                            data-bs-toggle="dropdown" aria-expanded="false"
-                            title="Přihlášen jako <?= htmlspecialchars($userName, ENT_QUOTES, 'UTF-8') ?>">
-                        <i class="bi bi-person-circle"></i>
-                        <span class="d-none d-lg-inline"><?= htmlspecialchars($userName, ENT_QUOTES, 'UTF-8') ?></span>
-                    </button>
-                    <ul class="dropdown-menu dropdown-menu-end" aria-labelledby="userDropdownBtn">
-                        <li>
-                            <span class="dropdown-item-text small text-muted">Přihlášen jako</span>
-                        </li>
-                        <li>
-                            <span class="dropdown-item-text fw-semibold py-0"><?= htmlspecialchars($userName, ENT_QUOTES, 'UTF-8') ?></span>
-                        </li>
-                        <li><hr class="dropdown-divider"></li>
-                        <li>
-                            <button type="button" class="dropdown-item" id="btnLogout">
-                                <i class="bi bi-box-arrow-right"></i>Odhlásit se
-                            </button>
-                        </li>
-                    </ul>
-                </li>
-            </ul>
+                </div>
+            </div>
         </div>
-    </div>
-</nav>
 
-<main id="app" class="container-fluid pt-5 mt-4">
-    <div id="view-calendar"></div>
+        <!-- mřížky měsíců + agenda; plní Calendar.init() -->
+        <div id="calendarLayout"></div>
+    </div>
     <div id="view-library" style="display:none">
         <!-- Rozložení (fáze 19): do xl jsou tři sloupce pod sebou (na mobilu
              šablony -> složení -> jednotky, tedy přesně v pořadí v DOM),
@@ -419,15 +439,7 @@ $hrZoneLabel = static function (array $band, int $index): string {
             <div class="col-12" id="gpxMonthMapCard" style="display:none">
                 <div class="card">
                     <div class="card-header py-2 d-flex flex-wrap align-items-center justify-content-between gap-2">
-                        <div class="d-flex flex-column">
-                            <span class="small fw-semibold">Mapa měsíce</span>
-                            <span class="text-muted stats-chart-subtitle" id="gpxMonthMapSubtitle">
-                                trasy všech aktivit zobrazeného měsíce
-                            </span>
-                        </div>
-                        <span class="text-muted small">
-                            <i class="bi bi-cursor"></i> najeď na aktivitu v kalendáři nebo na trasu
-                        </span>
+                        <span class="small fw-semibold">Mapa měsíce</span>
                     </div>
                     <div class="card-body">
                         <div id="gpxMonthMap" class="gpx-map gpx-map-month" data-role="gpx-month-map"></div>
@@ -450,31 +462,40 @@ $hrZoneLabel = static function (array $band, int $index): string {
 </main>
 
 <!--
-    modal seznamu aktivit dne (fáze 6) – markup drží index.php, plní ho
-    GpxCalendar.openDayModal() (assets/js/views/gpx_calendar.js). Klik na den
-    s aktivitami v mřížce „GPX data“ otevře tenhle seznam; klik na řádek
+    modal seznamu aktivit dne (fáze 6, přepracováno) – markup drží index.php,
+    plní ho GpxCalendar.openDayModal() (assets/js/views/gpx_calendar.js).
+    Široký modal se dvěma sloupci: vlevo seznam aktivit dne se souhrnem,
+    vpravo velká mapa všech tras dne (hover řádek <-> trasa). Klik na řádek
     otevře detail aktivity (#gpxActivityModal, fáze 8).
 -->
 <div class="modal fade" id="gpxDayModal" tabindex="-1" aria-labelledby="gpxDayModalTitle" aria-hidden="true">
-    <div class="modal-dialog modal-dialog-centered modal-dialog-scrollable">
+    <div class="modal-dialog modal-dialog-centered modal-dialog-scrollable modal-xl gpx-day-dialog">
         <div class="modal-content">
             <div class="modal-header">
                 <h5 class="modal-title" id="gpxDayModalTitle">Aktivity dne</h5>
                 <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Zavřít"></button>
             </div>
             <div class="modal-body">
-                <div id="gpxDayModalList"></div>
-                <!-- souhrn dne (fáze 23): celkový čas a vzdálenost -->
-                <p class="gpx-day-summary mb-0" id="gpxDayModalSummary" data-role="gpx-day-summary"
-                   style="display:none"></p>
-                <!-- mapa všech tras dne (fáze 23) – hover řádek <-> trasa -->
-                <div class="mt-3 d-none" id="gpxDayModalMapWrap" data-role="gpx-day-map-wrap">
-                    <div class="d-flex align-items-center gap-2 mb-1">
-                        <i class="bi bi-map"></i>
-                        <span class="small fw-semibold">Mapa dne</span>
-                        <span class="text-muted small">– najeď na trasu nebo na aktivitu</span>
+                <div class="row g-3">
+                    <!-- vlevo: seznam aktivit dne + souhrn -->
+                    <div class="col-12 col-lg-4">
+                        <div id="gpxDayModalList"></div>
+                        <!-- souhrn dne (fáze 23): celkový čas a vzdálenost -->
+                        <p class="gpx-day-summary mb-0" id="gpxDayModalSummary" data-role="gpx-day-summary"
+                           style="display:none"></p>
                     </div>
-                    <div id="gpxDayModalMap" class="gpx-map gpx-map-day" data-role="gpx-day-map"></div>
+
+                    <!-- vpravo: velká mapa všech tras dne -->
+                    <div class="col-12 col-lg-8">
+                        <div class="d-none h-100" id="gpxDayModalMapWrap" data-role="gpx-day-map-wrap">
+                            <div class="d-flex align-items-center gap-2 mb-1">
+                                <i class="bi bi-map"></i>
+                                <span class="small fw-semibold">Mapa dne</span>
+                            </div>
+                            <div id="gpxDayModalMap" class="gpx-map gpx-map-day"
+                                 data-role="gpx-day-map"></div>
+                        </div>
+                    </div>
                 </div>
             </div>
             <div class="modal-footer">
@@ -539,6 +560,10 @@ $hrZoneLabel = static function (array $band, int $index): string {
                 </div>
             </div>
             <div class="modal-footer">
+                <button type="button" class="btn btn-outline-danger me-auto" id="gpxActivityDeleteBtn"
+                        title="Smazat aktivitu">
+                    <i class="bi bi-trash"></i> Smazat
+                </button>
                 <button type="button" class="btn btn-light" data-bs-dismiss="modal">Zavřít</button>
             </div>
         </div>

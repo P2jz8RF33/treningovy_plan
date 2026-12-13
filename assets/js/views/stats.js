@@ -586,7 +586,6 @@ const Stats = {
         const sportCol = this.node('div', planRows ? 'col-12 col-xl-6' : 'col-12');
         sportCol.appendChild(this.buildChartCard({
             title: 'Rozpad podle sportu',
-            subtitle: 'klikni na sloupec pro detail sportu',
             chartId: 'statsSportChart',
             extra: []
         }));
@@ -596,7 +595,6 @@ const Stats = {
             const planCol = this.node('div', 'col-12 col-xl-6');
             planCol.appendChild(this.buildChartCard({
                 title: 'Rozpad podle plánu',
-                subtitle: 'klikni na sloupec pro detail plánu',
                 chartId: 'statsPlanChart',
                 extra: []
             }));
@@ -615,7 +613,12 @@ const Stats = {
 
         const titles = this.node('div', 'd-flex flex-column');
         titles.appendChild(this.node('span', 'small fw-semibold', spec.title));
-        titles.appendChild(this.node('span', 'text-muted stats-chart-subtitle', spec.subtitle));
+
+        // podtitulek je nepovinný – bez něj karta zůstane jen s titulkem
+        if (spec.subtitle) {
+            titles.appendChild(this.node('span', 'text-muted stats-chart-subtitle', spec.subtitle));
+        }
+
         header.appendChild(titles);
 
         if (spec.extra && spec.extra.length) {
@@ -976,7 +979,7 @@ const Stats = {
                     marker: { enabled: false, radius: 3, symbol: 'circle' }
                 }
             },
-            credits: { enabled: true },
+            credits: { enabled: false },
             accessibility: {
                 enabled: true,
                 keyboardNavigation: { enabled: true },
@@ -1127,7 +1130,7 @@ const Stats = {
                     point: { events: { click: onClick } }
                 }
             },
-            credits: { enabled: true },
+            credits: { enabled: false },
             accessibility: {
                 enabled: true,
                 keyboardNavigation: { enabled: true },
@@ -1188,7 +1191,6 @@ const Stats = {
 
         const titles = this.node('div', 'd-flex flex-column');
         titles.appendChild(this.node('span', 'small fw-semibold', meta.title));
-        titles.appendChild(this.node('span', 'text-muted stats-chart-subtitle', 'klikni na řádek pro detail'));
         header.appendChild(titles);
         header.appendChild(this.node('span', 'badge rounded-pill text-bg-light', String(rows.length)));
         card.appendChild(header);

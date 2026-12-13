@@ -340,7 +340,6 @@ const GpxStats = {
         const head = this.node('div', 'card-header py-2 d-flex align-items-baseline justify-content-between gap-2');
         const titles = this.node('div', 'd-flex flex-column');
         titles.appendChild(this.node('span', 'small fw-semibold', 'HR zóny'));
-        titles.appendChild(this.node('span', 'text-muted stats-chart-subtitle', 'podíl času v pásmech ze všech aktivit s tepy'));
         head.appendChild(titles);
 
         const total = this.node(
@@ -376,14 +375,12 @@ const GpxStats = {
         const monthCol = this.node('div', 'col-12 col-xl-7');
         monthCol.appendChild(this.buildChartCard({
             title: 'Vzdálenost podle měsíců',
-            subtitle: 'součet kilometrů v každém měsíci',
             chartId: 'gpxStatsMonthChart'
         }));
 
         const sportCol = this.node('div', 'col-12 col-xl-5');
         sportCol.appendChild(this.buildChartCard({
             title: 'Podíl sportů',
-            subtitle: this.sportShareSubtitle(),
             chartId: 'gpxStatsSportChart'
         }));
 
@@ -393,13 +390,18 @@ const GpxStats = {
         return wrap;
     },
 
-    /** Karta s grafem (titulek, podtitulek a místo pro Highcharts). */
+    /** Karta s grafem (titulek, nepovinný podtitulek a místo pro Highcharts). */
     buildChartCard(spec) {
         const card = this.node('div', 'card h-100');
         const head = this.node('div', 'card-header py-2 d-flex flex-column');
 
         head.appendChild(this.node('span', 'small fw-semibold', spec.title));
-        head.appendChild(this.node('span', 'text-muted stats-chart-subtitle', spec.subtitle));
+
+        // podtitulek se přidá jen když ho karta má – pomocné texty se už nezobrazují
+        if (spec.subtitle) {
+            head.appendChild(this.node('span', 'text-muted stats-chart-subtitle', spec.subtitle));
+        }
+
         card.appendChild(head);
 
         const body = this.node('div', 'card-body py-2');
@@ -528,7 +530,7 @@ const GpxStats = {
                     }
                 }
             },
-            credits: { enabled: true },
+            credits: { enabled: false },
             accessibility: {
                 enabled: true,
                 keyboardNavigation: { enabled: true },
@@ -597,7 +599,7 @@ const GpxStats = {
                     }
                 }
             },
-            credits: { enabled: true },
+            credits: { enabled: false },
             accessibility: {
                 enabled: true,
                 keyboardNavigation: { enabled: true },
@@ -688,20 +690,6 @@ const GpxStats = {
         };
     },
 
-    /** Podtitulek karty s koláčem – podle toho, co se dělí. */
-    sportShareSubtitle() {
-        const list = Array.isArray(this.data.by_sport) ? this.data.by_sport : [];
-        const totalDistance = list.reduce((sum, row) => sum + (Number(row.distance_m) || 0), 0);
-        const totalDuration = list.reduce((sum, row) => sum + (Number(row.duration_s) || 0), 0);
-
-        if (totalDistance > 0) {
-            return 'podíl vzdálenosti podle sportu';
-        }
-
-        return totalDuration > 0 ? 'podíl času podle sportu' : 'podíl počtu aktivit podle sportu';
-    },
-
-
     /* ---------------- tabulka sportů ---------------- */
 
     /** Tabulka rozpadu podle sportu + řádek součtu (stejná čísla jako koláč). */
@@ -712,7 +700,6 @@ const GpxStats = {
         const card = this.node('div', 'card');
         const head = this.node('div', 'card-header py-2 d-flex flex-column');
         head.appendChild(this.node('span', 'small fw-semibold', 'Rozpad podle sportu'));
-        head.appendChild(this.node('span', 'text-muted stats-chart-subtitle', 'součty za celé období'));
         card.appendChild(head);
 
         const body = this.node('div', 'card-body p-0');
@@ -802,14 +789,7 @@ const GpxStats = {
         card.id = 'gpxStatsMapCard';
 
         const head = this.node('div', 'card-header py-2 d-flex flex-wrap align-items-center justify-content-between gap-2');
-        const titles = this.node('div', 'd-flex flex-column');
-        titles.appendChild(this.node('span', 'small fw-semibold', 'Mapa všech tras'));
-        titles.appendChild(this.node(
-            'span',
-            'text-muted stats-chart-subtitle',
-            'najeď na sport v rozpadu – jeho trasy se zvýrazní, a naopak'
-        ));
-        head.appendChild(titles);
+        head.appendChild(this.node('span', 'small fw-semibold', 'Mapa všech tras'));
         card.appendChild(head);
 
         const body = this.node('div', 'card-body');

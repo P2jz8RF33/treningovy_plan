@@ -920,19 +920,20 @@ button.calendar-day:not(:disabled):hover {
     box-shadow: 0 0 0 .15rem rgba(13, 110, 253, .35);
 }
 
-/* ikonová tlačítka a toggle dropdownů vpravo – stejná výška jako odkazy */
-#mainMenu .btn.nav-icon-btn {
+/* ikonová tlačítka a toggle dropdownů v navbaru i v liště kalendáře –
+   stejná výška jako odkazy */
+.nav-icon-btn {
     padding: .25rem .5rem;
     border-color: transparent;
     background-color: transparent;
 }
 
-#mainMenu .btn.nav-icon-btn:not(:disabled):hover,
-#mainMenu .btn.nav-icon-btn[aria-expanded="true"] {
+.nav-icon-btn:not(:disabled):hover,
+.nav-icon-btn[aria-expanded="true"] {
     background-color: rgba(0, 0, 0, .05);
 }
 
-#mainMenu .btn.nav-icon-btn:disabled {
+.nav-icon-btn:disabled {
     opacity: .45;
 }
 
@@ -940,8 +941,9 @@ button.calendar-day:not(:disabled):hover {
     padding: .25rem .5rem;
 }
 
-/* dropdowny v navbaru: menší písmo + světlá varianta aktivní položky */
-#mainMenu .dropdown-menu {
+/* dropdowny v navbaru a v liště kalendáře: menší písmo + světlá aktivní položka */
+#mainNavbar .dropdown-menu,
+#calendarToolbar .dropdown-menu {
     --bs-dropdown-font-size: .9rem;
     --bs-dropdown-link-active-bg: #e7f1ff;
     --bs-dropdown-link-active-color: #0a58ca;
@@ -949,24 +951,28 @@ button.calendar-day:not(:disabled):hover {
 
 /* ikony v droppownech mají pevnou šířku, aby texty začínaly na jedné ose
    (renderPlans() přepisuje className ikony hvězdičky, proto odsazení řeší CSS) */
-#mainMenu .dropdown-menu .dropdown-item i {
+#mainNavbar .dropdown-menu .dropdown-item i,
+#calendarToolbar .dropdown-menu .dropdown-item i {
     display: inline-block;
     width: 1rem;
     margin-right: .5rem;
     text-align: center;
 }
 
-/* Zobrazení: ✓ u aktivní položky (stav přepíná App.setActiveMenu) */
-#viewDropdownMenu .dropdown-item {
+/* oba dropdowny hlavního menu: ✓ u aktivní položky (stav přepíná App.setActiveMenu) */
+#viewDropdownMenu .dropdown-item,
+#gpxViewDropdownMenu .dropdown-item {
     display: flex;
     align-items: center;
 }
 
-#viewDropdownMenu .dropdown-item.active {
+#viewDropdownMenu .dropdown-item.active,
+#gpxViewDropdownMenu .dropdown-item.active {
     font-weight: 600;
 }
 
-#viewDropdownMenu .dropdown-item.active::after {
+#viewDropdownMenu .dropdown-item.active::after,
+#gpxViewDropdownMenu .dropdown-item.active::after {
     content: "✓";
     margin-left: auto;
     padding-left: .5rem;
@@ -974,8 +980,17 @@ button.calendar-day:not(:disabled):hover {
 }
 
 /* dropdown uživatele: jméno pod popiskem, bez zbytečné výšky */
-#mainMenu .dropdown-item-text.fw-semibold {
+#mainNavbar .dropdown-item-text.fw-semibold {
     padding-top: 0;
+}
+
+/* ---------- lišta kalendáře (výběr plánu + Akce) ---------- */
+.calendar-toolbar {
+    border: 1px solid var(--app-border);
+}
+
+.calendar-toolbar .card-body {
+    min-height: 3rem;
 }
 
 /* na malých displejích musí zůstat místo na hamburger */
@@ -1869,4 +1884,39 @@ button.calendar-day:not(:disabled):hover {
     .gpx-map-detail {
         height: 240px;
     }
+}
+
+/* ---------- modal dne GPX: široký dvousloupcový layout ---------- */
+
+/* Bootstrap modal-xl (1140 px) je na mapu + seznam úzký – vlastní šířka
+   řeší poměr sloupců (4/8) i na velkých monitorech. */
+.gpx-day-dialog {
+    max-width: min(1380px, 96vw);
+}
+
+/* velká mapa dne v pravém sloupci modalu */
+.gpx-day-dialog .gpx-map-day {
+    height: min(62vh, 560px);
+}
+
+@media (max-width: 991.98px) {
+    .gpx-day-dialog .gpx-map-day {
+        height: 320px;
+    }
+}
+
+/* ---------- Leaflet attribuce: drobnější a poloprůhledná ---------- */
+
+/* „© OpenStreetMap“ v rohu mapy překáží co nejméně – menší písmo a 50 %
+   průhlednost (text i podklad). Platí pro všechny mapy v aplikaci. */
+.gpx-map .leaflet-control-attribution {
+    padding: 0 4px;
+    font-size: 9px;
+    line-height: 1.5;
+    background: rgba(255, 255, 255, .5);
+    opacity: .5;
+}
+
+.gpx-map .leaflet-control-attribution a {
+    color: inherit;
 }

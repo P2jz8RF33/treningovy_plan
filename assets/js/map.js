@@ -76,9 +76,10 @@ const GpxMap = {
             map = L.map(el, {
                 zoomControl: opts.zoomControl !== false,
                 attributionControl: true,
-                // v scrollovatelném modalu / na stránce je zoom kolečkem spíš
-                // na obtíž – uživatel zoomuje tlačítky a tažením
-                scrollWheelZoom: opts.scrollWheelZoom === true
+                // zoom kolečkem je výchozí chování Leafletu – kolečko nad mapou
+                // zoomuje (stejně jako v mapových službách). Vypnout se dá jen
+                // explicitně přes `scrollWheelZoom: false`.
+                scrollWheelZoom: opts.scrollWheelZoom !== false
             }).setView(this.DEFAULT_CENTER, this.DEFAULT_ZOOM);
         } catch (e) {
             return null;

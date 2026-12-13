@@ -128,7 +128,10 @@ const Calendar = {
             return;
         }
 
-        const root = document.getElementById('view-calendar');
+        // Mřížky měsíců a agenda se staví do #calendarLayout – lišta
+        // s výběrem plánu a Akcemi je statický markup v index.php, takže ji
+        // init() nepřepisuje (App.initNavbar ji potřebuje už při startu).
+        const root = document.getElementById('calendarLayout');
 
         if (!root) {
             return;

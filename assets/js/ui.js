@@ -671,10 +671,9 @@ const Ui = {
                 weekdays: ['neděle', 'pondělí', 'úterý', 'středa', 'čtvrtek', 'pátek', 'sobota'],
                 rangeSelectorZoom: 'Rozsah'
             },
+            // licence: kredit Highcharts v rozích grafů je vypnutý (UI bez něj)
             credits: {
-                enabled: true,
-                text: 'Highcharts',
-                href: 'https://www.highcharts.com?credits'
+                enabled: false
             }
         });
 

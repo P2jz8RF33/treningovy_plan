@@ -2,12 +2,13 @@
  * App – start aplikace, hash router a navbar s plány.
  * Routy: #/kalendar (default), #/treninky, #/stats, #/gpx_data, #/gpx_stats
  *
- * Navbar (fáze 18) je rozdělený na tři zóny: vlevo značka, uprostřed výběr
- * aktuálního plánu, vpravo tři dropdowny (Akce plánu / Zobrazení / Uživatel)
- * + rychlé tlačítko „+“ pro nový plán. Všechny handlery visí na ID, takže
- * přeskládání navbaru JS nijak nemění:
- *   #btnNewPlanQuick, #btnNewPlan, #btnSetDefaultPlan, #btnCopyPlan,
- *   #btnDeletePlan, #btnEditSports, #btnLogout, #plansDropdownMenu.
+ * Navbar (přepracováno) má vlevo značku, za ní dva dropdowny – plánování
+ * (Tréninkové plány / Knihovna / Statistiky) a GPX (GPX data / Statistiky GPX) –
+ * a vpravo „Přidat GPX“ + menu uživatele. Výběr aktuálního plánu a Akce plánu
+ * jsou ve vlastní liště kalendáře (#calendarToolbar v index.php). Všechny
+ * handlery visí na ID, takže přeskládání navbaru JS nijak nemění:
+ *   #btnNewPlan, #btnSetDefaultPlan, #btnCopyPlan, #btnDeletePlan,
+ *   #btnEditSports, #btnLogout, #plansDropdownMenu.
  *
  * Plány: App.loadPlans() načte GET /api/plans.php, naplní dropdown a vybere
  * výchozí plán (is_default) nebo první v seznamu. App.selectPlan(id) přepne
@@ -43,16 +44,38 @@ const App = {
     defaultRoute: '#/kalendar',
 
     /**
-     * Popisek a ikona tlačítka „Zobrazení“ v navbaru pro jednotlivé routy.
-     * Aktivní položku v dropdownu zvýrazní setActiveMenu(); tohle je jen
-     * popisek samotného tlačítka, aby bylo na první pohled vidět, kde jsme.
+     * Popisek a ikona položek menu pro jednotlivé routy + skupina dropdownu
+     * (plánování / GPX). Aktivní položku zvýrazní setActiveMenu(); popisek
+     * tlačítka dropdownu ukazuje aktivní routu skupiny, jinak její výchozí
+     * název (viz navGroups).
      */
     viewMeta: {
-        '#/kalendar': { label: 'Tréninkové plány', icon: 'bi-calendar3' },
-        '#/treninky': { label: 'Knihovna', icon: 'bi-collection' },
-        '#/stats': { label: 'Statistiky', icon: 'bi-bar-chart-line' },
-        '#/gpx_data': { label: 'GPX data', icon: 'bi-activity' },
-        '#/gpx_stats': { label: 'Statistiky GPX', icon: 'bi-graph-up' }
+        '#/kalendar': { label: 'Tréninkové plány', icon: 'bi-calendar3', group: 'plans' },
+        '#/treninky': { label: 'Knihovna', icon: 'bi-collection', group: 'plans' },
+        '#/stats': { label: 'Statistiky', icon: 'bi-bar-chart-line', group: 'plans' },
+        '#/gpx_data': { label: 'GPX data', icon: 'bi-activity', group: 'gpx' },
+        '#/gpx_stats': { label: 'Statistiky GPX', icon: 'bi-graph-up', group: 'gpx' }
+    },
+
+    /**
+     * Dva dropdowny hlavního navbaru (dřív jeden „Zobrazení“):
+     *   plans = Tréninkové plány | Knihovna | Statistiky
+     *   gpx   = GPX data | Statistiky GPX
+     * `label`/`icon` jsou výchozí popisky, když aktivní routa do skupiny nepatří.
+     */
+    navGroups: {
+        plans: {
+            labelId: 'viewDropdownLabel',
+            iconId: 'viewDropdownIcon',
+            label: 'Tréninkové plány',
+            icon: 'bi-calendar3'
+        },
+        gpx: {
+            labelId: 'gpxViewDropdownLabel',
+            iconId: 'gpxViewDropdownIcon',
+            label: 'GPX',
+            icon: 'bi-activity'
+        }
     },
 
     /** Plány do navbaru – tak, jak je vrací API (od nejnovějšího). */
@@ -155,7 +178,6 @@ const App = {
 
         this.els = {
             addActivityBtn: document.getElementById('btnAddActivity'),
-            newPlanQuickBtn: document.getElementById('btnNewPlanQuick'),
             newPlanBtn: document.getElementById('btnNewPlan'),
             planToggle: document.getElementById('planDropdownBtn'),
             planLabel: document.getElementById('planDropdownLabel'),
@@ -167,7 +189,7 @@ const App = {
             logoutBtn: document.getElementById('btnLogout')
         };
 
-        // „+ Přidat“ v navbaru otevírá modal nové aktivity (GPX data, fáze 2)
+        // „Přidat GPX“ v navbaru otevírá modal nové aktivity (GPX data, fáze 2)
         if (this.els.addActivityBtn) {
             this.els.addActivityBtn.addEventListener('click', () => {
                 // activity.js je samostatný soubor – když se nenačte (404,
@@ -183,11 +205,7 @@ const App = {
             });
         }
 
-        // „+“ v navbaru i položka „Akce → Nový plán“ otevírají stejný modal
-        if (this.els.newPlanQuickBtn) {
-            this.els.newPlanQuickBtn.addEventListener('click', () => this.openPlanModal());
-        }
-
+        // položka „Akce → Nový plán“ otevírá modal nového plánu
         if (this.els.newPlanBtn) {
             this.els.newPlanBtn.addEventListener('click', () => this.openPlanModal());
         }
@@ -459,7 +477,8 @@ const App = {
     },
 
     /**
-     * Zvýrazní položku menu podle data-route a popisek tlačítka „Zobrazení“.
+     * Zvýrazní položku menu podle data-route a popisky obou dropdownů
+     * (plánování / GPX).
      *
      * Prvky hledáme vždy znovu přes getElementById (ne z cache), protože
      * se jedná o statický markup, který se za běhu nemění – a testy (spa) si
@@ -477,23 +496,24 @@ const App = {
             }
         });
 
-        // popisek + ikona tlačítka „Zobrazení“ (na mobilu je vidět jen ikona)
+        // popisek + ikona dropdownu: aktivní routa skupiny, jinak výchozí název
         const meta = this.viewMeta[hash] || null;
 
-        if (!meta) {
-            return;
-        }
+        Object.keys(this.navGroups).forEach((key) => {
+            const group = this.navGroups[key];
+            const active = (meta && meta.group === key) ? meta : group;
 
-        const label = document.getElementById('viewDropdownLabel');
-        const icon = document.getElementById('viewDropdownIcon');
+            const label = document.getElementById(group.labelId);
+            const icon = document.getElementById(group.iconId);
 
-        if (label) {
-            label.textContent = meta.label;
-        }
+            if (label) {
+                label.textContent = active.label;
+            }
 
-        if (icon) {
-            icon.className = 'bi ' + meta.icon;
-        }
+            if (icon) {
+                icon.className = 'bi ' + active.icon;
+            }
+        });
     }
 };
 
