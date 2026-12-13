@@ -506,12 +506,14 @@ $hrZoneLabel = static function (array $band, int $index): string {
 </div>
 
 <!--
-    detail aktivity (fáze 8) – KPI, HR zóny, tempo/rychlost a kadence.
-    Markup drží index.php, plní ho GpxCalendar.showActivity() z
-    GET /api/gpx_activities.php?id=N (detail nese raw_analysis_json se splity).
+    detail aktivity (fáze 8, přepracováno) – široký dvousloupcový modal:
+    vlevo souhrn (KPI), HR zóny, tempo po kilometrech a kadence, vpravo mapa
+    trasy a pod ní nižší výškový profil. Markup drží index.php, plní ho
+    GpxCalendar.showActivity() z GET /api/gpx_activities.php?id=N (detail nese
+    raw_analysis_json se splity a body trasy s výškou pro profil).
 -->
 <div class="modal fade" id="gpxActivityModal" tabindex="-1" aria-labelledby="gpxActivityModalTitle" aria-hidden="true">
-    <div class="modal-dialog modal-dialog-centered modal-lg modal-dialog-scrollable">
+    <div class="modal-dialog modal-dialog-centered modal-dialog-scrollable modal-xl gpx-activity-dialog">
         <div class="modal-content">
             <div class="modal-header">
                 <div class="d-flex flex-column">
@@ -523,41 +525,70 @@ $hrZoneLabel = static function (array $band, int $index): string {
             <div class="modal-body">
                 <div class="alert alert-danger d-none" id="gpxActivityModalError" role="alert"></div>
 
-                <div class="row g-2" id="gpxActivityModalKpi"></div>
+                <div class="row g-3">
+                    <!-- vlevo: souhrn, HR zóny a grafy tempa + kadence -->
+                    <div class="col-12 col-lg-5">
+                        <div class="row g-2" id="gpxActivityModalKpi"></div>
 
-                <div class="mt-3">
-                    <div class="d-flex align-items-baseline justify-content-between gap-2">
-                        <span class="small fw-semibold">HR zóny</span>
-                        <span class="text-muted stats-chart-subtitle" id="gpxActivityModalZoneTotal"></span>
-                    </div>
-                    <div id="gpxActivityModalZones"></div>
-                    <p class="text-muted small mb-0 d-none" id="gpxActivityModalZonesEmpty">
-                        Aktivita nemá vyplněné HR zóny.
-                    </p>
-                </div>
+                        <div class="card mt-3">
+                            <div class="card-header py-2 d-flex align-items-baseline justify-content-between gap-2">
+                                <span class="small fw-semibold">HR zóny</span>
+                                <span class="text-muted stats-chart-subtitle" id="gpxActivityModalZoneTotal"></span>
+                            </div>
+                            <div class="card-body py-2">
+                                <div id="gpxActivityModalZones"></div>
+                                <p class="text-muted small mb-0 d-none" id="gpxActivityModalZonesEmpty">
+                                    Aktivita nemá vyplněné HR zóny.
+                                </p>
+                            </div>
+                        </div>
 
-                <div class="row g-3 mt-1">
-                    <div class="col-12 col-lg-6">
-                        <div class="small fw-semibold mb-1" id="gpxActivityPaceTitle">Tempo / rychlost</div>
-                        <div class="stats-chart gpx-detail-chart" id="gpxActivityPaceChart"></div>
+                        <div class="card mt-3">
+                            <div class="card-header py-2">
+                                <span class="small fw-semibold" id="gpxActivityPaceTitle">Tempo / rychlost</span>
+                            </div>
+                            <div class="card-body py-2">
+                                <div class="stats-chart gpx-detail-chart" id="gpxActivityPaceChart"></div>
+                            </div>
+                        </div>
+
+                        <div class="card mt-3">
+                            <div class="card-header py-2">
+                                <span class="small fw-semibold">Kadence</span>
+                            </div>
+                            <div class="card-body py-2">
+                                <div class="stats-chart gpx-detail-chart" id="gpxActivityCadenceChart"></div>
+                            </div>
+                        </div>
                     </div>
-                    <div class="col-12 col-lg-6">
-                        <div class="small fw-semibold mb-1">Kadence</div>
-                        <div class="stats-chart gpx-detail-chart" id="gpxActivityCadenceChart"></div>
+
+                    <!-- vpravo: mapa trasy + pod ní (nižší) výškový profil -->
+                    <div class="col-12 col-lg-7">
+                        <!-- mapa trasy (fáze 23) – zobrazí se jen když má aktivita uložené body -->
+                        <div class="d-none" id="gpxActivityModalMapWrap" data-role="gpx-activity-map-wrap">
+                            <div class="d-flex align-items-center gap-2 mb-1">
+                                <i class="bi bi-map"></i>
+                                <span class="small fw-semibold">Mapa trasy</span>
+                                <span class="text-muted small" id="gpxActivityModalMapMeta"></span>
+                            </div>
+                            <div id="gpxActivityModalMap" class="gpx-map gpx-map-detail" data-role="gpx-activity-map"></div>
+                        </div>
+
+                        <!-- výškový profil: hover nad grafem ukazuje pin na mapě -->
+                        <div class="card mt-3 d-none" id="gpxActivityElevationWrap">
+                            <div class="card-header py-2 d-flex align-items-baseline justify-content-between gap-2">
+                                <span class="small fw-semibold">Výškový profil</span>
+                                <span class="text-muted stats-chart-subtitle" id="gpxActivityElevationMeta"></span>
+                            </div>
+                            <div class="card-body py-2">
+                                <div class="stats-chart gpx-detail-chart gpx-elevation-chart"
+                                     id="gpxActivityElevationChart"></div>
+                            </div>
+                        </div>
                     </div>
                 </div>
 
                 <p class="text-muted small mb-0 mt-2" id="gpxActivityModalNote"></p>
-
-                <!-- mapa trasy (fáze 23) – zobrazí se jen když má aktivita uložené body -->
-                <div class="mt-3 d-none" id="gpxActivityModalMapWrap" data-role="gpx-activity-map-wrap">
-                    <div class="d-flex align-items-center gap-2 mb-1">
-                        <i class="bi bi-map"></i>
-                        <span class="small fw-semibold">Mapa trasy</span>
-                        <span class="text-muted small" id="gpxActivityModalMapMeta"></span>
-                    </div>
-                    <div id="gpxActivityModalMap" class="gpx-map gpx-map-detail" data-role="gpx-activity-map"></div>
-                </div>
             </div>
             <div class="modal-footer">
                 <button type="button" class="btn btn-outline-danger me-auto" id="gpxActivityDeleteBtn"

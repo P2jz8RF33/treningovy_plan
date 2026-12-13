@@ -6,10 +6,12 @@
  * tvaru je Leaflet bere – `L.latLng([lat, lng, alt])` – takže se pole jen
  * předá dál a nic se nepřevádí.
  *
- * Modul drží jen „mechaniku“ mapy: podkladové dlaždice, vrstvy tras, zoom
- * a zvýraznění. Odkud data jsou a co se má zvýraznit, řeší views
- * (`gpx_calendar.js`, `gpx_stats.js`, `modals/activity.js`) – zvýraznění je
- * jen změna stylu hotové vrstvy, takže se nic nepřekresluje.
+ * Modul drží jen „mechaniku“ mapy: podkladové dlaždice, vrstvy tras, zoom,
+ * zvýraznění a pin (jeden zvýrazněný bod trasy – používá ho výškový profil
+ * v detailu aktivity pro hover nad grafem). Odkud data jsou a co se má
+ * zvýraznit, řeší views (`gpx_calendar.js`, `gpx_stats.js`,
+ * `modals/activity.js`) – zvýraznění je jen změna stylu hotové vrstvy,
+ * takže se nic nepřekresluje.
  *
  * Proč vlastní modul: stejná mapa se používá na čtyřech místech (modal nové
  * aktivity, modal dne, mapa měsíce v kalendáři GPX dat a mapa ve statistikách
@@ -111,10 +113,16 @@ const GpxMap = {
      */
     instance(el, map) {
         const group = L.layerGroup().addTo(map);
+        // pin (zvýrazněný bod trasy) má vlastní vrstvu – setTracks() ho
+        // nevyčistí omylem při překreslení tras
+        const pinGroup = L.layerGroup().addTo(map);
         const state = {
             el: el,
             map: map,
             group: group,
+            pinGroup: pinGroup,
+            /** zvýrazněný bod trasy (L.CircleMarker) – null = žádný pin */
+            pinLayer: null,
             /** id aktivity (string) -> { layer, base, track } */
             layers: {},
             /** kolik tras je v mapě */
@@ -136,6 +144,9 @@ const GpxMap = {
             } catch (e) {
                 // rozbitá vrstva (renderer bez SVG/Canvas) – ať to neshodí celý modal
             }
+
+            // nová data = starý pin už nic neznamená
+            state.hidePin();
 
             state.layers = {};
             state.count = 0;
@@ -201,6 +212,64 @@ const GpxMap = {
             });
 
             return state.count;
+        };
+
+        /**
+         * Zvýrazní jeden bod trasy (pin). Používá se při hoveru nad grafem
+         * výškového profilu: uživatel vidí, ve kterém místě cesty se graf
+         * nachází. Pin se opakovaným voláním jen posouvá, nevzniká nový.
+         *
+         * @param {number} lat
+         * @param {number} lon
+         * @returns {boolean} true = pin je v mapě
+         */
+        state.showPin = (lat, lon) => {
+            const latitude = Number(lat);
+            const longitude = Number(lon);
+
+            if (!isFinite(latitude) || !isFinite(longitude)) {
+                return false;
+            }
+
+            try {
+                if (!state.pinLayer) {
+                    state.pinLayer = L.circleMarker([latitude, longitude], {
+                        radius: 7,
+                        color: '#dc3545',
+                        weight: 3,
+                        opacity: 1,
+                        fillColor: '#ffffff',
+                        fillOpacity: 1
+                    }).addTo(pinGroup);
+                } else {
+                    state.pinLayer.setLatLng([latitude, longitude]);
+                }
+
+                if (typeof state.pinLayer.bringToFront === 'function') {
+                    state.pinLayer.bringToFront();
+                }
+            } catch (e) {
+                return false;
+            }
+
+            return true;
+        };
+
+        /** Sundá pin z mapy (konec hoveru nad grafem / zavření detailu). */
+        state.hidePin = () => {
+            if (!state.pinLayer) {
+                return false;
+            }
+
+            try {
+                pinGroup.removeLayer(state.pinLayer);
+            } catch (e) {
+                // vrstva už je pryč (mapa se bourá)
+            }
+
+            state.pinLayer = null;
+
+            return true;
         };
 
 
@@ -308,6 +377,8 @@ const GpxMap = {
 
         /** Zruší mapu i s vrstvami (při odchodu z pohledu / zavření modalu). */
         state.destroy = () => {
+            state.hidePin();
+
             try {
                 map.remove();
             } catch (e) {

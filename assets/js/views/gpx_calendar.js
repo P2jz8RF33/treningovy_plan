@@ -9,8 +9,9 @@
  *    `gpx_activities.php` – viz rozhodnutí z fáze 5),
  *  - odpověď je ploché pole sestupně, tady se seskupí podle `activity_date`,
  *  - buňka dne: max 3 aktivity (ikona sportu + vzdálenost/čas), zbytek „+N“,
- *  - klik na aktivitu = detail aktivity (#gpxActivityModal, fáze 8): KPI,
- *    HR zóny, tempo po kilometrech a kadence,
+ *  - klik na aktivitu = detail aktivity (#gpxActivityModal, fáze 8): vlevo
+ *    KPI, HR zóny, tempo po kilometrech a kadence, vpravo mapa trasy
+ *    a pod ní výškový profil (hover nad profilem ukáže pin na mapě),
  *    klik na den = modal se seznamem aktivit dne (#gpxDayModal),
  *  - pod mřížkou souhrn měsíce a karta se statistikami měsíce (#gpxMonthStats:
  *    KPI, HR zóny, kumulativní vzdálenost, vzdálenost podle sportu),
@@ -68,9 +69,13 @@ const GpxCalendar = {
     activityModal: null,
     activityModalEl: null,
     pendingDetail: null,
-    detailCharts: { pace: null, cadence: null },
+    detailCharts: { pace: null, cadence: null, elevation: null },
     detailChartsDrawn: false,
     detailEventsBound: false,
+    /** Napojené události myši nad výškovým profilem (odpojí se při zrušení grafu). */
+    profileHandlers: null,
+    /** Kolik bodů výškového profilu se posílá do grafu (výkon + čitelnost). */
+    ELEVATION_MAX_POINTS: 320,
     /** Mapa trasy v detailu aktivity (GpxMap, fáze 23) – null = ještě není. */
     activityMap: null,
 
@@ -197,6 +202,9 @@ const GpxCalendar = {
             activityMapWrap: document.getElementById('gpxActivityModalMapWrap'),
             activityMap: document.getElementById('gpxActivityModalMap'),
             activityMapMeta: document.getElementById('gpxActivityModalMapMeta'),
+            activityElevationWrap: document.getElementById('gpxActivityElevationWrap'),
+            activityElevationChart: document.getElementById('gpxActivityElevationChart'),
+            activityElevationMeta: document.getElementById('gpxActivityElevationMeta'),
             activityDelete: document.getElementById('gpxActivityDeleteBtn')
         };
 
@@ -247,9 +255,18 @@ const GpxCalendar = {
 
         this.els.activityModal.addEventListener('shown.bs.modal', () => {
             // Grafy se kreslí až tady (container musí být viditelný) – pokud už
-            // je detail stihl nakreslit po dotazení dat, nic se nedělá znovu.
+            // je detail stihl nakreslit po dotazení dat, jen se přepočítá šířka
+            // (mohl vzniknout ve skrytém modalu s nulovými rozměry).
             if (!this.detailChartsDrawn) {
                 this.drawActivityCharts();
+            } else {
+                ['pace', 'cadence', 'elevation'].forEach((key) => {
+                    const chart = this.detailCharts[key];
+
+                    if (chart && typeof chart.reflow === 'function') {
+                        chart.reflow();
+                    }
+                });
             }
 
             // mapa trasu dostane až po dotazení detailu; tady jen dopočítá
@@ -1026,6 +1043,10 @@ const GpxCalendar = {
             els.activityPaceTitle.textContent = 'Tempo / rychlost';
         }
 
+        // profil z předchozí aktivity by ve starém modalu zůstal – schovat,
+        // dokud nedorazí detail s body trasy nové aktivity
+        this.resetElevationProfile();
+
         if (els.activityNote) {
             els.activityNote.textContent = 'Načítám detail aktivity…';
         }
@@ -1134,6 +1155,7 @@ const GpxCalendar = {
         }
 
         this.destroyActivityCharts();
+        this.resetElevationProfile();
         this.detailPlaceholder('gpxActivityPaceChart', 'Detail se nepodařilo načíst.');
         this.detailPlaceholder('gpxActivityCadenceChart', 'Detail se nepodařilo načíst.');
 
@@ -1316,7 +1338,9 @@ const GpxCalendar = {
 
         items.forEach((item) => {
             const col = document.createElement('div');
-            col.className = 'col-6 col-md-4';
+            // levý sloupec modalu je užší než stránka statistik – na lg jsou
+            // karty dvě vedle sebe, tři se vejdou až na širokém monitoru
+            col.className = 'col-6 col-xl-4';
             col.appendChild(Ui.buildStatCard({
                 key: item.title,
                 icon: item.icon,
@@ -1375,7 +1399,22 @@ const GpxCalendar = {
     destroyActivityCharts() {
         this.detailChartsDrawn = false;
 
-        ['pace', 'cadence'].forEach((key) => {
+        // události myši nad výškovým profilem visí na kontejneru, který
+        // Highcharts po destroy() nechává – bez odpojení by se hromadily
+        if (this.profileHandlers) {
+            const handlers = this.profileHandlers;
+
+            try {
+                handlers.container.removeEventListener('mousemove', handlers.move);
+                handlers.container.removeEventListener('mouseleave', handlers.leave);
+            } catch (e) {
+                // kontejner už mohl být z DOM pryč
+            }
+
+            this.profileHandlers = null;
+        }
+
+        ['pace', 'cadence', 'elevation'].forEach((key) => {
             const chart = this.detailCharts[key];
 
             if (chart && typeof chart.destroy === 'function') {
@@ -1388,6 +1427,24 @@ const GpxCalendar = {
 
             this.detailCharts[key] = null;
         });
+
+        return null;
+    },
+
+    /**
+     * Schová výškový profil (jiná aktivita / chyba načtení) a sundá pin
+     * z mapy. Karta se zobrazí až tehdy, když detail nese body s výškou.
+     */
+    resetElevationProfile() {
+        this.hideProfilePin();
+
+        if (this.els.activityElevationWrap) {
+            this.els.activityElevationWrap.classList.add('d-none');
+        }
+
+        if (this.els.activityElevationMeta) {
+            this.els.activityElevationMeta.textContent = '';
+        }
 
         return null;
     },
@@ -1423,13 +1480,18 @@ const GpxCalendar = {
 
         const paceEl = document.getElementById('gpxActivityPaceChart');
         const cadenceEl = document.getElementById('gpxActivityCadenceChart');
+        const elevationEl = document.getElementById('gpxActivityElevationChart');
 
         if (!paceEl || !cadenceEl) {
             return null;
         }
 
         this.destroyActivityCharts();
-        [paceEl, cadenceEl].forEach((el) => {
+        [paceEl, cadenceEl, elevationEl].forEach((el) => {
+            if (!el) {
+                return;
+            }
+
             el.classList.remove('stats-chart-empty');
             el.textContent = '';
         });
@@ -1444,6 +1506,7 @@ const GpxCalendar = {
         Ui.initHighcharts();
         this.drawPaceChart(detail);
         this.drawCadenceChart(detail);
+        this.drawElevationChart(detail);
         this.detailChartsDrawn = true;
 
         return true;
@@ -1453,9 +1516,13 @@ const GpxCalendar = {
      * Graf tempa: když soubor nese mezičasy po kilometrech, kreslí se čas
      * na km (odhady z kol světlejší barvou); jinak se ukáže aspoň průměr
      * a maximální rychlost, aby karta nebyla prázdná.
+     *
+     * Pozor: parser ukládá `splits[].time_s` jako KUMULATIVNÍ čas (5:00,
+     * 10:00, 15:00…), proto se do grafu berou přes splitLaps() – jinak by
+     * každý sloupec rostl o celou předchozí část trasy.
      */
     drawPaceChart(detail) {
-        const splits = this.activitySplits(detail);
+        const splits = this.splitLaps(this.activitySplits(detail));
         const self = this;
 
         if (splits.length) {
@@ -1490,6 +1557,10 @@ const GpxCalendar = {
                         }
 
                         const parts = [self.paceText(split.time_s) + ' /km'];
+
+                        if (Number(split.cumulative) > 0) {
+                            parts.push('celkem ' + Ui.fmtTime(split.cumulative));
+                        }
 
                         if (Number(split.avg_hr) > 0) {
                             parts.push(split.avg_hr + ' bpm');
@@ -1673,6 +1744,314 @@ const GpxCalendar = {
         return this.detailCharts.cadence;
     },
 
+    /* ---------------- výškový profil v detailu ---------------- */
+
+    /**
+     * Vzdálenost dvou bodů trasy v metrech (haversine). Body jsou
+     * `[lat, lon(, ele)]`, výška se ignoruje.
+     *
+     * @param {Array<number>} a
+     * @param {Array<number>} b
+     * @returns {number} metry (0 = neplatné body)
+     */
+    distanceMeters(a, b) {
+        const lat1 = Number(a && a[0]);
+        const lon1 = Number(a && a[1]);
+        const lat2 = Number(b && b[0]);
+        const lon2 = Number(b && b[1]);
+
+        if (![lat1, lon1, lat2, lon2].every((value) => isFinite(value))) {
+            return 0;
+        }
+
+        const rad = Math.PI / 180;
+        const dLat = (lat2 - lat1) * rad;
+        const dLon = (lon2 - lon1) * rad;
+        const h = Math.sin(dLat / 2) * Math.sin(dLat / 2)
+            + Math.cos(lat1 * rad) * Math.cos(lat2 * rad) * Math.sin(dLon / 2) * Math.sin(dLon / 2);
+        const clamp = Math.min(1, Math.sqrt(h));
+
+        return 2 * 6371000 * Math.asin(clamp);
+    },
+
+    /**
+     * Výškový profil trasy: kumulativní vzdálenost (km), nadmořská výška (m)
+     * a souřadnice bodu (pro pin v mapě při hoveru nad grafem).
+     *
+     * Body bez výšky dostanou nejbližší známou hodnotu (GPX občas výšku
+     * u části bodů nemá); když výšku nemá nikdo, vrací [] a karta se schová.
+     * Profil se podvzorkuje na ELEVATION_MAX_POINTS bodů – graf i hledání
+     * pinu tak zůstanou rychlé i u tisíce bodů trasy.
+     *
+     * @param {Array<Array<number>>} points body trasy [lat, lon, ele]
+     * @returns {Array<{km: number, ele: number, lat: number, lon: number}>}
+     */
+    elevationProfile(points) {
+        const cleaned = (typeof GpxMap !== 'undefined') ? GpxMap.cleanPoints(points) : [];
+
+        if (cleaned.length < 2) {
+            return [];
+        }
+
+        const raw = [];
+        let metres = 0;
+        let lastEle = null;
+        let hasEle = false;
+
+        cleaned.forEach((point, index) => {
+            if (index > 0) {
+                metres += this.distanceMeters(cleaned[index - 1], point);
+            }
+
+            const ele = Number(point[2]);
+
+            if (point[2] !== null && point[2] !== undefined && isFinite(ele)) {
+                lastEle = ele;
+                hasEle = true;
+            }
+
+            raw.push({
+                km: metres / 1000,
+                ele: lastEle,
+                lat: Number(point[0]),
+                lon: Number(point[1])
+            });
+        });
+
+        if (!hasEle) {
+            return [];
+        }
+
+        // body na začátku bez výšky: doplní se první známá hodnota
+        const firstEle = raw.find((point) => point.ele !== null).ele;
+
+        raw.forEach((point) => {
+            if (point.ele === null) {
+                point.ele = firstEle;
+            }
+        });
+
+        if (raw.length <= this.ELEVATION_MAX_POINTS) {
+            return raw;
+        }
+
+        const step = (raw.length - 1) / (this.ELEVATION_MAX_POINTS - 1);
+        const sampled = [];
+
+        for (let i = 0; i < this.ELEVATION_MAX_POINTS; i += 1) {
+            sampled.push(raw[Math.round(i * step)]);
+        }
+
+        return sampled;
+    },
+
+    /** Nejbližší bod profilu ke vzdálenosti v km (null = prázdný profil). */
+    nearestProfilePoint(profile, km) {
+        const list = Array.isArray(profile) ? profile : [];
+        const target = Number(km);
+
+        if (!list.length || !isFinite(target)) {
+            return null;
+        }
+
+        let best = list[0];
+        let bestDiff = Math.abs(best.km - target);
+
+        list.forEach((point) => {
+            const diff = Math.abs(point.km - target);
+
+            if (diff < bestDiff) {
+                best = point;
+                bestDiff = diff;
+            }
+        });
+
+        return best;
+    },
+
+    /** Pin v mapě detailu na bodu profilu (hover nad grafem výšky). */
+    showProfilePin(point) {
+        const map = this.activityMap;
+
+        if (!point || !map || typeof map.showPin !== 'function') {
+            return false;
+        }
+
+        return map.showPin(point.lat, point.lon);
+    },
+
+    /** Sundá pin z mapy detailu (konec hoveru nad grafem výšky). */
+    hideProfilePin() {
+        const map = this.activityMap;
+
+        return (map && typeof map.hidePin === 'function') ? map.hidePin() : false;
+    },
+
+    /**
+     * Napojí pohyb myši nad grafem výšky na pin v mapě: z pixelu se přes
+     * `chart.pointer.getCoordinates()` zjistí kilometry a z nich nejbližší
+     * bod profilu, který se v mapě zvýrazní (GpxMap.showPin). Po opuštění
+     * grafu pin zmizí.
+     *
+     * @param {Array<Object>} profile výstup elevationProfile()
+     * @returns {boolean} true = události napojené
+     */
+    bindElevationHover(profile) {
+        const chart = this.detailCharts.elevation;
+        const container = chart && chart.container;
+        const list = Array.isArray(profile) ? profile : [];
+
+        if (!container || typeof chart.pointer === 'undefined' || !list.length) {
+            return false;
+        }
+
+        const move = (event) => {
+            if (!chart.pointer || typeof chart.pointer.getCoordinates !== 'function') {
+                return;
+            }
+
+            const rect = container.getBoundingClientRect();
+            const coords = chart.pointer.getCoordinates({
+                chartX: event.clientX - rect.left,
+                chartY: event.clientY - rect.top
+            });
+            const xAxis = (coords && Array.isArray(coords.xAxis)) ? coords.xAxis : [];
+            const km = xAxis.length ? Number(xAxis[0].value) : NaN;
+
+            if (!isFinite(km)) {
+                return;
+            }
+
+            this.showProfilePin(this.nearestProfilePoint(list, km));
+        };
+
+        const leave = () => this.hideProfilePin();
+
+        container.addEventListener('mousemove', move);
+        container.addEventListener('mouseleave', leave);
+
+        this.profileHandlers = { container: container, move: move, leave: leave };
+
+        return true;
+    },
+
+    /** Kilometry s jedním desetinným místem („12,4 km“). */
+    kmText(km) {
+        const value = Number(km);
+
+        if (!isFinite(value)) {
+            return '';
+        }
+
+        return value.toLocaleString('cs-CZ', { minimumFractionDigits: 1, maximumFractionDigits: 1 }) + ' km';
+    },
+
+    /**
+     * Graf výškového profilu pod mapou (nižší než tempo/kadence). Osa X jsou
+     * ujeté kilometry, osa Y nadmořská výška; hover nad grafem ukáže pin
+     * na stejném místě trasy v mapě.
+     *
+     * @returns {Object|null} instance grafu (null = bez výšek / bez Highcharts)
+     */
+    drawElevationChart(detail) {
+        const el = this.els.activityElevationChart || document.getElementById('gpxActivityElevationChart');
+        const wrap = this.els.activityElevationWrap || document.getElementById('gpxActivityElevationWrap');
+        const meta = this.els.activityElevationMeta || document.getElementById('gpxActivityElevationMeta');
+        const profile = this.elevationProfile(detail && detail.points);
+
+        this.resetElevationProfile();
+
+        if (!el || profile.length < 2 || typeof Highcharts === 'undefined') {
+            return null;
+        }
+
+        const self = this;
+        const elevation = profile.map((point) => Math.round(point.ele));
+        const data = profile.map((point, index) => [
+            Math.round(point.km * 1000) / 1000,
+            elevation[index]
+        ]);
+
+        // karta musí být vidět dřív, než Highcharts změří kontejner – jinak
+        // by graf vznikl s nulovou šířkou a zůstal tak
+        if (wrap) {
+            wrap.classList.remove('d-none');
+        }
+
+        el.classList.remove('stats-chart-empty');
+        el.textContent = '';
+
+        this.detailCharts.elevation = Highcharts.chart(el, {
+            chart: {
+                type: 'area',
+                height: 170,
+                backgroundColor: 'transparent',
+                spacing: [6, 10, 4, 6]
+            },
+            title: { text: null },
+            xAxis: {
+                crosshair: { width: 1, color: '#adb5bd' },
+                labels: {
+                    formatter: function () {
+                        return self.kmText(this.value);
+                    },
+                    style: { fontSize: '10px' }
+                }
+            },
+            yAxis: {
+                title: { text: null },
+                labels: {
+                    formatter: function () {
+                        return self.number(this.value) + ' m';
+                    },
+                    style: { fontSize: '10px' }
+                },
+                startOnTick: false,
+                endOnTick: false
+            },
+            tooltip: {
+                formatter: function () {
+                    return '<b>' + self.kmText(this.x) + '</b><br>'
+                        + self.number(Math.round(this.y)) + ' m n. m.';
+                }
+            },
+            legend: { enabled: false },
+            plotOptions: {
+                area: {
+                    animation: false,
+                    lineWidth: 1.5,
+                    marker: { enabled: false },
+                    stickyTracking: true,
+                    color: '#198754',
+                    fillColor: 'rgba(25, 135, 84, .18)'
+                }
+            },
+            credits: { enabled: false },
+            accessibility: {
+                enabled: true,
+                description: 'Výškový profil trasy podle ujetých kilometrů.'
+            },
+            series: [{
+                name: 'Výška',
+                data: data,
+                color: '#198754',
+                fillColor: 'rgba(25, 135, 84, .18)'
+            }]
+        });
+
+        if (meta) {
+            const min = Math.min.apply(null, elevation);
+            const max = Math.max.apply(null, elevation);
+
+            meta.textContent = this.number(Math.round(min)) + '–' + this.number(Math.round(max))
+                + ' m · ' + this.kmText(profile[profile.length - 1].km);
+        }
+
+        this.bindElevationHover(profile);
+
+        return this.detailCharts.elevation;
+    },
+
     /* ---------------- texty aktivity ---------------- */
 
     /** Název sportu z číselníku („Běh“), fallback na raw hodnotu z GPX. */
@@ -1764,6 +2143,8 @@ const GpxCalendar = {
 
     /** Mezičasy po kilometrech z raw JSON (jen ty s kladným časem). */
     activitySplits(activity) {
+        // `time_s` je kumulativní čas průletu km – pro graf se přepočítá
+        // na čas na kilometr ve splitLaps()
         const raw = (activity && activity.raw_analysis_json) || {};
 
         if (!Array.isArray(raw.splits)) {
@@ -1771,6 +2152,33 @@ const GpxCalendar = {
         }
 
         return raw.splits.filter((split) => split && Number(split.time_s) > 0);
+    },
+
+    /**
+     * Mezičasy jako čas na kilometr (ne kumulativní čas).
+     *
+     * Parser i API ukládají `splits[].time_s` jako čas průletu kilometru od
+     * startu (1. km = 5:00, 2. km = 10:00, 3. km = 15:00). Graf tempa má ale
+     * ukazovat čas jednotlivých kilometrů, takže se počítá rozdíl proti
+     * předchozímu splitu; `cumulative` zůstává pro tooltip.
+     *
+     * @param {Array<Object>} splits výstup activitySplits()
+     * @returns {Array<Object>} splits s `time_s` = čas na km a `cumulative`
+     */
+    splitLaps(splits) {
+        let previous = 0;
+
+        return (Array.isArray(splits) ? splits : []).map((split) => {
+            const cumulative = Math.max(0, Math.round(Number(split.time_s) || 0));
+            const lap = Math.max(0, cumulative - previous);
+
+            previous = Math.max(previous, cumulative);
+
+            return Object.assign({}, split, {
+                time_s: lap,
+                cumulative: cumulative
+            });
+        });
     },
 
     /**

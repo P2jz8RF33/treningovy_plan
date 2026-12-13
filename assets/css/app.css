@@ -1905,6 +1905,31 @@ button.calendar-day:not(:disabled):hover {
     }
 }
 
+/* ---------- modal detailu aktivity: široký dvousloupcový layout ---------- */
+
+/* Vlevo souhrn + zóny + grafy tempa/kadence, vpravo mapa a pod ní výškový
+   profil. Modal-xl (1140 px) je na tuhle dvojici úzký i na velkém monitoru,
+   takže šířku drží vlastní třída; pod 992 px se sloupce poskládají pod sebe. */
+.gpx-activity-dialog {
+    max-width: min(1500px, 97vw);
+}
+
+/* mapa v detailu je nižší než mapa měsíce – pod ní musí zůstat vidět profil */
+.gpx-activity-dialog .gpx-map-detail {
+    height: min(44vh, 420px);
+}
+
+/* výškový profil je nižší graf než tempo/kadence (drží se pod mapou) */
+.gpx-detail-chart.gpx-elevation-chart {
+    min-height: 170px;
+}
+
+@media (max-width: 991.98px) {
+    .gpx-activity-dialog .gpx-map-detail {
+        height: 300px;
+    }
+}
+
 /* ---------- Leaflet attribuce: drobnější a poloprůhledná ---------- */
 
 /* „© OpenStreetMap“ v rohu mapy překáží co nejméně – menší písmo a 50 %
