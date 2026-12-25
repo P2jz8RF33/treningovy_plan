@@ -1,0 +1,873 @@
+/**
+ * Dashboard (dashboard.php) – „Přehled (Plán + GPX)“.
+ *
+ * Vizuální styl podle návrhu v _Design (lišta s plánem a souhrny, inspektor
+ * dne, měsíční mřížka s dvojími daty: plán + GPX). Bootstrap drží modaly,
+ * dropdowny a formuláře, tenhle soubor je jen vrstva pro dashboard – všechny
+ * třídy mají prefix `dash-`, takže se s app.css (kalendář plánů, GPX data)
+ * neperou a index.php se nemusel měnit.
+ *
+ * Barvy jsou převzaté z návrhu (paleta M3): zelená = splněno,
+ * žlutá = částečně, červená = nesplněno, tyrkysová = GPX data.
+ */
+
+.dash {
+    --dash-gpx: #0F766E;
+    --dash-gpx-container: #CCFBF1;
+    --dash-on-gpx-container: #134E4A;
+    --dash-success: #15803D;
+    --dash-success-container: #DCFCE7;
+    --dash-on-success-container: #14532D;
+    --dash-warning: #B45309;
+    --dash-warning-container: #FEF3C7;
+    --dash-on-warning-container: #78350F;
+    --dash-error: #BA1A1A;
+    --dash-error-container: #FEE2E2;
+    --dash-on-error-container: #93000A;
+    --dash-primary: #0047C1;
+    --dash-primary-container: #155EEF;
+    --dash-secondary-container: #DBE1FF;
+    --dash-on-secondary-container: #142C69;
+    --dash-surface-lowest: #FFFFFF;
+    --dash-surface-low: #F1F5F9;
+    --dash-on-surface: #0F172A;
+    --dash-on-surface-variant: #475569;
+    --dash-outline-variant: #E2E8F0;
+    --dash-radius: 12px;
+    --dash-radius-sm: 8px;
+
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+}
+
+/* ---------------- lišta (plán + souhrny + legenda + Akce) ---------------- */
+
+.dash-toolbar {
+    background: var(--dash-surface-lowest);
+    border: 1px solid var(--dash-outline-variant);
+    border-radius: var(--dash-radius);
+    padding: 12px 16px;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px 16px;
+}
+
+.dash-toolbar-main,
+.dash-toolbar-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px 12px;
+}
+
+.dash-field {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+}
+
+.dash-field-label {
+    font-size: .78rem;
+    color: var(--dash-on-surface-variant);
+}
+
+.dash-sep {
+    width: 1px;
+    height: 20px;
+    background: var(--dash-outline-variant);
+}
+
+.dash-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 5px 12px;
+    border: 1px solid var(--dash-outline-variant);
+    border-radius: var(--dash-radius-sm);
+    background: var(--dash-surface-lowest);
+    color: var(--dash-on-surface);
+    font-size: .84rem;
+    font-weight: 600;
+    line-height: 1.4;
+    transition: background-color .12s ease-out;
+}
+
+.dash-btn:hover,
+.dash-btn:focus-visible {
+    background: var(--dash-surface-low);
+    color: var(--dash-on-surface);
+}
+
+.dash-btn:disabled {
+    opacity: .55;
+}
+
+.dash-icon-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 34px;
+    height: 34px;
+    padding: 0;
+    border: 1px solid var(--dash-outline-variant);
+    border-radius: var(--dash-radius-sm);
+    background: var(--dash-surface-lowest);
+    color: var(--dash-on-surface-variant);
+    font-size: 1rem;
+    line-height: 1;
+    transition: background-color .12s ease-out;
+}
+
+.dash-icon-btn:hover,
+.dash-icon-btn:focus-visible {
+    background: var(--dash-surface-low);
+    color: var(--dash-on-surface);
+}
+
+.dash-chips {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+}
+
+.dash-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 3px 12px;
+    border-radius: 999px;
+    font-size: .78rem;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+}
+
+.dash-chip-gpx {
+    background: var(--dash-gpx-container);
+    color: var(--dash-on-gpx-container);
+}
+
+.dash-chip-plan {
+    background: var(--dash-success-container);
+    color: var(--dash-on-success-container);
+}
+
+.dash-legend {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 12px;
+    color: var(--dash-on-surface-variant);
+    font-size: .78rem;
+}
+
+.dash-legend span {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+}
+
+.dash-dot {
+    display: inline-block;
+    width: 10px;
+    height: 10px;
+    border-radius: 50%;
+}
+
+.dash-dot-plan {
+    background: var(--dash-primary);
+}
+
+.dash-dot-gpx {
+    background: var(--dash-gpx);
+}
+
+/* ---------------- inspektor vybraného dne ---------------- */
+
+.dash-inspector {
+    background: var(--dash-surface-lowest);
+    border: 1px solid var(--dash-outline-variant);
+    border-radius: var(--dash-radius);
+    padding: 16px;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 16px;
+}
+
+@media (min-width: 992px) {
+    .dash-inspector {
+        grid-template-columns: minmax(0, 7fr) minmax(0, 5fr);
+        gap: 20px;
+    }
+}
+
+.dash-inspector-left {
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+    min-width: 0;
+}
+
+.dash-inspector-right {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    min-width: 0;
+}
+
+.dash-inspector-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px 12px;
+    padding-bottom: 12px;
+    border-bottom: 1px solid var(--dash-outline-variant);
+}
+
+.dash-inspector-title {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+}
+
+.dash-inspector-title h2 {
+    margin: 0;
+    font-size: 1.12rem;
+    font-weight: 700;
+    color: var(--dash-on-surface);
+}
+
+.dash-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 2px 10px;
+    border-radius: 999px;
+    font-size: .74rem;
+    font-weight: 600;
+    white-space: nowrap;
+}
+
+.dash-badge-good {
+    background: var(--dash-success-container);
+    color: var(--dash-on-success-container);
+}
+
+.dash-badge-partial {
+    background: var(--dash-warning-container);
+    color: var(--dash-on-warning-container);
+}
+
+.dash-badge-bad {
+    background: var(--dash-error-container);
+    color: var(--dash-on-error-container);
+}
+
+.dash-badge-neutral {
+    background: var(--dash-surface-low);
+    color: var(--dash-on-surface-variant);
+}
+
+.dash-badge-gpx {
+    background: var(--dash-gpx-container);
+    color: var(--dash-on-gpx-container);
+}
+
+.dash-total {
+    font-size: .78rem;
+    color: var(--dash-on-surface-variant);
+    font-variant-numeric: tabular-nums;
+}
+
+.dash-section {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+
+.dash-section-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+}
+
+.dash-section-title {
+    font-size: .7rem;
+    font-weight: 700;
+    letter-spacing: .04em;
+    text-transform: uppercase;
+    color: var(--dash-on-surface-variant);
+}
+
+.dash-count {
+    font-size: .78rem;
+    font-weight: 600;
+    color: var(--dash-gpx);
+    font-variant-numeric: tabular-nums;
+}
+
+.dash-link-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 2px 8px;
+    border: 1px solid var(--dash-outline-variant);
+    border-radius: var(--dash-radius-sm);
+    background: var(--dash-surface-lowest);
+    color: var(--dash-on-surface);
+    font-size: .76rem;
+    font-weight: 600;
+}
+
+.dash-link-btn:hover,
+.dash-link-btn:focus-visible {
+    background: var(--dash-surface-low);
+    color: var(--dash-on-surface);
+}
+
+.dash-link-btn:disabled {
+    opacity: .5;
+}
+
+.dash-plan-list,
+.dash-gpx-list {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+}
+
+/* řádek tréninku z plánu */
+.dash-plan-item {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 8px 12px;
+    border: 1px solid var(--dash-outline-variant);
+    border-radius: var(--dash-radius-sm);
+    background: var(--dash-surface-low);
+    cursor: pointer;
+    transition: border-color .12s ease-out, background-color .12s ease-out;
+}
+
+.dash-plan-item:hover {
+    border-color: var(--dash-primary-container);
+    background: var(--dash-surface-lowest);
+}
+
+.dash-plan-item.is-completed .dash-plan-name {
+    color: var(--dash-on-surface-variant);
+}
+
+.dash-plan-main {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 0;
+}
+
+.dash-plan-title {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: .9rem;
+    font-weight: 600;
+    color: var(--dash-on-surface);
+}
+
+.dash-plan-title i {
+    color: var(--dash-primary);
+    font-size: .95rem;
+}
+
+.dash-plan-name {
+    overflow-wrap: anywhere;
+}
+
+.dash-plan-meta {
+    font-size: .76rem;
+    color: var(--dash-on-surface-variant);
+    overflow-wrap: anywhere;
+}
+
+.dash-plan-actions {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-shrink: 0;
+}
+
+.dash-check {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 3px 8px;
+    border: 1px solid var(--dash-outline-variant);
+    border-radius: var(--dash-radius-sm);
+    background: var(--dash-surface-lowest);
+    font-size: .76rem;
+    font-weight: 600;
+    color: var(--dash-on-surface);
+    cursor: pointer;
+    margin: 0;
+}
+
+.dash-check input {
+    margin: 0;
+    cursor: pointer;
+}
+
+/* řádek GPX aktivity */
+.dash-gpx-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 8px 12px;
+    border: 1px solid var(--dash-outline-variant);
+    border-radius: var(--dash-radius-sm);
+    background: var(--dash-surface-lowest);
+    cursor: pointer;
+    transition: border-color .12s ease-out;
+}
+
+.dash-gpx-row:hover,
+.dash-gpx-row:focus-visible,
+.dash-gpx-row.is-active {
+    border-color: var(--dash-gpx);
+}
+
+.dash-gpx-icon {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 26px;
+    height: 26px;
+    border-radius: 50%;
+    background: var(--dash-gpx-container);
+    color: var(--dash-on-gpx-container);
+    font-size: .85rem;
+    flex-shrink: 0;
+}
+
+.dash-gpx-main {
+    display: flex;
+    flex-direction: column;
+    gap: 1px;
+    min-width: 0;
+    flex: 1;
+}
+
+.dash-gpx-title {
+    font-size: .9rem;
+    font-weight: 600;
+    color: var(--dash-on-surface);
+}
+
+.dash-gpx-time {
+    margin-left: 6px;
+    font-size: .78rem;
+    font-weight: 500;
+    color: var(--dash-on-surface-variant);
+    font-variant-numeric: tabular-nums;
+}
+
+.dash-gpx-meta {
+    font-size: .76rem;
+    color: var(--dash-on-surface-variant);
+    font-variant-numeric: tabular-nums;
+    overflow-wrap: anywhere;
+}
+
+.dash-gpx-link {
+    font-size: .76rem;
+    font-weight: 600;
+    color: var(--dash-gpx);
+    white-space: nowrap;
+    flex-shrink: 0;
+}
+
+.dash-empty,
+.dash-note {
+    margin: 0;
+    font-size: .8rem;
+    color: var(--dash-on-surface-variant);
+}
+
+/* mapa dne */
+.dash-map-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+}
+
+.dash-map-box {
+    position: relative;
+}
+
+.dash-map {
+    height: 360px;
+    border-radius: var(--dash-radius-sm);
+    background: var(--dash-surface-low);
+}
+
+@media (max-width: 991.98px) {
+    .dash-map {
+        height: 280px;
+    }
+}
+
+.dash-map-empty {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    border: 1px solid var(--dash-outline-variant);
+    border-radius: var(--dash-radius-sm);
+    background: var(--dash-surface-low);
+    color: var(--dash-on-surface-variant);
+    font-size: .8rem;
+}
+
+.dash-map-empty i {
+    font-size: 1.5rem;
+}
+
+/* ---------------- kalendář (měsíční mřížka s dvojími daty) ---------------- */
+
+.dash-calendar {
+    background: var(--dash-surface-lowest);
+    border: 1px solid var(--dash-outline-variant);
+    border-radius: var(--dash-radius);
+    overflow: hidden;
+}
+
+.dash-cal-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px 12px;
+    padding: 12px 16px;
+    border-bottom: 1px solid var(--dash-outline-variant);
+}
+
+.dash-cal-title-wrap {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 4px 12px;
+}
+
+.dash-cal-title-wrap h1 {
+    margin: 0;
+    font-size: 1.35rem;
+    font-weight: 700;
+    color: var(--dash-on-surface);
+}
+
+.dash-hint {
+    font-size: .78rem;
+    color: var(--dash-on-surface-variant);
+}
+
+.dash-cal-nav {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+
+.dash-weekdays {
+    display: grid;
+    grid-template-columns: repeat(7, minmax(0, 1fr));
+    background: var(--dash-surface-low);
+    border-bottom: 1px solid var(--dash-outline-variant);
+}
+
+.dash-weekdays span {
+    padding: 6px 0;
+    text-align: center;
+    font-size: .72rem;
+    font-weight: 700;
+    letter-spacing: .03em;
+    color: var(--dash-on-surface-variant);
+}
+
+.dash-grid {
+    display: grid;
+    grid-template-columns: repeat(7, minmax(0, 1fr));
+}
+
+.dash-cell {
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    gap: 6px;
+    min-height: 128px;
+    padding: 8px;
+    border: 0;
+    border-right: 1px solid var(--dash-outline-variant);
+    border-bottom: 1px solid var(--dash-outline-variant);
+    background: var(--dash-surface-lowest);
+    color: var(--dash-on-surface);
+    text-align: left;
+    font-size: .78rem;
+    cursor: pointer;
+    transition: box-shadow .12s ease-out;
+}
+
+.dash-cell:nth-child(7n) {
+    border-right: 0;
+}
+
+.dash-cell:hover,
+.dash-cell:focus-visible {
+    box-shadow: inset 0 0 0 2px var(--dash-primary-container);
+}
+
+.dash-cell.is-other-month {
+    background: var(--dash-surface-low);
+    color: var(--dash-on-surface-variant);
+    cursor: default;
+}
+
+.dash-cell.is-other-month:hover {
+    box-shadow: none;
+}
+
+/* stavy dne podle plánu (stejné jako v kalendáři plánů) */
+.dash-cell.state-done {
+    background: var(--dash-success-container);
+}
+
+.dash-cell.state-trained {
+    background: var(--dash-warning-container);
+}
+
+.dash-cell.state-missed {
+    background: var(--dash-error-container);
+}
+
+.dash-cell.state-planned,
+.dash-cell.state-none {
+    background: var(--dash-surface-lowest);
+}
+
+/* den bez plánu, ale s GPX aktivitou */
+.dash-cell.state-gpx {
+    background: #EFFBF8;
+}
+
+/* doplnění sousedního měsíce zůstane šedé i když má stav `none`/`planned`
+   (stejná specificita jako `.state-*`, proto musí být až za nimi) */
+.dash-cell.is-other-month {
+    background: var(--dash-surface-low);
+}
+
+.dash-cell.is-today,
+.dash-cell.is-selected {
+    box-shadow: inset 0 0 0 2px var(--dash-primary);
+}
+
+.dash-cell.is-today .dash-day-num {
+    color: var(--dash-primary);
+}
+
+.dash-cell.is-other-month.is-today {
+    box-shadow: none;
+}
+
+.dash-cell-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+}
+
+.dash-day-num {
+    font-size: .9rem;
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+    color: var(--dash-on-surface);
+}
+
+.dash-cell.is-other-month .dash-day-num {
+    color: var(--dash-on-surface-variant);
+    font-weight: 600;
+}
+
+.dash-day-flag {
+    display: inline-flex;
+    align-items: center;
+    gap: 3px;
+    font-size: .68rem;
+    font-weight: 700;
+    line-height: 1;
+    color: var(--dash-on-surface-variant);
+}
+
+.dash-day-flag.flag-today {
+    padding: 2px 7px;
+    border-radius: 999px;
+    background: var(--dash-primary);
+    color: #fff;
+}
+
+.dash-cell.state-done .dash-day-flag {
+    color: var(--dash-on-success-container);
+}
+
+.dash-cell.state-trained .dash-day-flag {
+    color: var(--dash-on-warning-container);
+}
+
+.dash-cell.state-missed .dash-day-flag {
+    color: var(--dash-on-error-container);
+}
+
+.dash-cell-plan {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 0;
+}
+
+.dash-plan-row {
+    display: flex;
+    align-items: flex-start;
+    gap: 4px;
+    font-size: .72rem;
+    line-height: 1.25;
+    color: var(--dash-on-surface);
+}
+
+.dash-plan-row i {
+    color: var(--dash-primary);
+    font-size: .72rem;
+    margin-top: 1px;
+    flex-shrink: 0;
+}
+
+.dash-plan-row span {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.dash-cell-more {
+    font-size: .68rem;
+    font-weight: 600;
+    color: var(--dash-on-surface-variant);
+}
+
+.dash-cell-foot {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px;
+    padding-top: 4px;
+    border-top: 1px dashed var(--dash-outline-variant);
+    font-size: .7rem;
+    color: var(--dash-on-surface-variant);
+}
+
+/* v buňce je štítek menší než pilulka v liště (stejná třída, jiný kontext) */
+.dash-cell-foot .dash-chip-gpx {
+    padding: 1px 6px;
+    border-radius: 6px;
+    background: var(--dash-gpx-container);
+    color: var(--dash-on-gpx-container);
+    font-size: .68rem;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+}
+
+.dash-chip-more {
+    padding: 1px 6px;
+    border-radius: 6px;
+    background: var(--dash-surface-lowest);
+    color: var(--dash-on-gpx-container);
+    font-size: .68rem;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+}
+
+.dash-cell.state-missed .dash-cell-foot {
+    color: var(--dash-on-error-container);
+}
+
+.dash-cell.state-trained .dash-cell-foot {
+    color: var(--dash-on-warning-container);
+}
+
+.dash-cell.state-done .dash-cell-foot {
+    color: var(--dash-on-success-container);
+}
+
+.dash-cal-foot {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px 12px;
+    padding: 10px 16px;
+    border-top: 1px solid var(--dash-outline-variant);
+}
+
+.dash-links {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 12px;
+}
+
+.dash-link {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    font-size: .78rem;
+    font-weight: 600;
+    color: var(--dash-gpx);
+    text-decoration: none;
+}
+
+.dash-link:hover,
+.dash-link:focus-visible {
+    color: var(--dash-on-gpx-container);
+    text-decoration: underline;
+}
+
+/* malé displeje: mřížka zůstane 7 sloupců, jen nižší a úspornější */
+@media (max-width: 767.98px) {
+    .dash-cell {
+        min-height: 96px;
+        padding: 6px;
+        font-size: .72rem;
+    }
+
+    .dash-plan-row {
+        font-size: .66rem;
+    }
+
+    .dash-plan-item {
+        padding: 8px 10px;
+    }
+
+    .dash-cal-title-wrap h1 {
+        font-size: 1.15rem;
+    }
+}
+
+
+
