@@ -937,6 +937,15 @@ button.calendar-day:not(:disabled):hover {
     opacity: .45;
 }
 
+/* odkaz „Dashboard“ v hlavním menu (samostatná položka vedle dropdownů):
+   aktivní routu přepíná App.setActiveMenu (třída .active + aria-current) */
+#mainMenu a.nav-icon-btn.active,
+#mainMenu a.nav-icon-btn[aria-current="page"] {
+    background-color: #e7f1ff;
+    color: #0a58ca;
+    font-weight: 600;
+}
+
 #mainMenu .nav-link {
     padding: .25rem .5rem;
 }

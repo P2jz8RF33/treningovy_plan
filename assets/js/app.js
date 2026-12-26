@@ -1,14 +1,23 @@
 /**
  * App – start aplikace, hash router a navbar s plány.
- * Routy: #/kalendar (default), #/treninky, #/stats, #/gpx_data, #/gpx_stats
+ * Routy: #/dashboard (výchozí – Přehled: plán + GPX), #/kalendar, #/treninky,
+ * #/stats, #/gpx_data, #/gpx_stats
  *
- * Navbar (přepracováno) má vlevo značku, za ní dva dropdowny – plánování
- * (Tréninkové plány / Knihovna / Statistiky) a GPX (GPX data / Statistiky GPX) –
- * a vpravo „Přidat GPX“ + menu uživatele. Výběr aktuálního plánu a Akce plánu
- * jsou ve vlastní liště kalendáře (#calendarToolbar v index.php). Všechny
- * handlery visí na ID, takže přeskládání navbaru JS nijak nemění:
+ * Navbar (přepracováno) má vlevo značku (klik = dashboard), za ní odkaz
+ * „Dashboard“ a dva dropdowny – plánování (Tréninkové plány / Knihovna /
+ * Statistiky) a GPX (GPX data / Statistiky GPX) – a vpravo „Přidat GPX“ +
+ * menu uživatele. Výběr aktuálního plánu a Akce plánu jsou ve vlastní liště
+ * kalendáře (#calendarToolbar v index.php); dashboard má svou lištu
+ * (#dashToolbar, obsluhuje assets/js/dashboard.js). Všechny handlery visí na
+ * ID, takže přeskládání navbaru JS nijak nemění:
  *   #btnNewPlan, #btnSetDefaultPlan, #btnCopyPlan, #btnDeletePlan,
  *   #btnEditSports, #btnLogout, #plansDropdownMenu.
+ *
+ * Dashboard (#/dashboard) je výchozí pohled: markup drží index.php
+ * (#view-dashboard), logiku assets/js/dashboard.js (modul Dashboard).
+ * App.route() na tuhle routu volá Dashboard.activate(); po každé změně dat
+ * (plán, trénink, aktivita) se dashboard překreslí díky obalení
+ * App.refreshCalendar / App.renderPlans / GpxCalendar.refresh v dashboard.js.
  *
  * Plány: App.loadPlans() načte GET /api/plans.php, naplní dropdown a vybere
  * výchozí plán (is_default) nebo první v seznamu. App.selectPlan(id) přepne
@@ -34,6 +43,7 @@
  */
 const App = {
     routes: {
+        '#/dashboard': 'view-dashboard',
         '#/kalendar': 'view-calendar',
         '#/treninky': 'view-library',
         '#/stats': 'view-stats',
@@ -41,15 +51,17 @@ const App = {
         '#/gpx_stats': 'view-gpx-stats'
     },
 
-    defaultRoute: '#/kalendar',
+    defaultRoute: '#/dashboard',
 
     /**
      * Popisek a ikona položek menu pro jednotlivé routy + skupina dropdownu
      * (plánování / GPX). Aktivní položku zvýrazní setActiveMenu(); popisek
      * tlačítka dropdownu ukazuje aktivní routu skupiny, jinak její výchozí
-     * název (viz navGroups).
+     * název (viz navGroups). Dashboard je samostatný odkaz v menu (nemá
+     * skupinu), takže popisky dropdownů nemění.
      */
     viewMeta: {
+        '#/dashboard': { label: 'Dashboard', icon: 'bi-speedometer2', group: null },
         '#/kalendar': { label: 'Tréninkové plány', icon: 'bi-calendar3', group: 'plans' },
         '#/treninky': { label: 'Knihovna', icon: 'bi-collection', group: 'plans' },
         '#/stats': { label: 'Statistiky', icon: 'bi-bar-chart-line', group: 'plans' },
@@ -138,6 +150,11 @@ const App = {
         });
 
         this.setActiveMenu(hash);
+
+        // dashboard (výchozí pohled): inicializace + načtení dat měsíce a vybraného dne
+        if (hash === '#/dashboard' && typeof Dashboard !== 'undefined') {
+            Dashboard.activate();
+        }
 
         // kalendář se kreslí při každém vstupu na #/kalendar (start i návrat z knihovny)
         if (hash === '#/kalendar') {
@@ -528,5 +545,19 @@ $(async () => {
     await App.loadPlans();
 
     App.route();
+
+    // Po startu na dashboardu se skrytý kalendář plánů předkreslí (mřížky
+    // i agenda), aby byl po přepnutí na #/kalendar hned hotový. Volá se
+    // stejně jako App.refreshCalendar(), jen bez obalu dashboardu.
+    if (App.current() === '#/dashboard' && typeof Calendar !== 'undefined') {
+        if (typeof Calendar.render === 'function') {
+            Calendar.render(App.currentPlanId);
+        }
+
+        if (typeof Calendar.renderAgenda === 'function') {
+            Calendar.renderAgenda();
+        }
+    }
+
     $(window).on('hashchange', () => App.route());
 });

@@ -1,13 +1,13 @@
 /**
- * Dashboard – logika stránky dashboard.php (routa #/dashboard, „Přehled (Plán + GPX)“).
+ * Dashboard – logika výchozího pohledu SPA (routa #/dashboard, „Přehled: plán + GPX“).
  *
- * Ostatní (modaly, knihovna, statistiky, GPX data i statistiky GPX) je
- * stávající kód z index.php; tenhle modul řeší jen dashboard:
+ * Dashboard je součástí index.php (markup #view-dashboard, routa v app.js);
+ * tenhle modul řeší jen jeho obsah:
  *
- *   1. Přidá do App routu #/dashboard (výchozí routa dashboard.php) a obalením
- *      App.route() / App.refreshCalendar() / GpxCalendar.refresh() hlídá, aby
- *      se dashboard po každé změně dat překreslil. Žádný existující soubor se
- *      neměnil, jen se za běhu obalují hotové funkce.
+ *   1. Obalí App.refreshCalendar / App.renderPlans / GpxCalendar.refresh, aby
+ *      se dashboard po každé změně dat (plán, trénink, aktivita) překreslil.
+ *      Routu #/dashboard a výchozí routu má app.js, ten taky volá
+ *      Dashboard.activate() při vstupu na dashboard.
  *   2. Načte data ze stávajících API:
  *        GET /api/day_trainings.php?plan_id=N   (tréninky plánu včetně items)
  *        GET /api/plan_days.php?plan_id=N       (id dnů plánu – i prázdných)
@@ -18,8 +18,8 @@
  *   4. Inspektor dne: tréninky plánu (každý s vlastním „Splněno“ – PUT
  *      /api/day_trainings.php?id=N&action=completed), GPX aktivity dne (klik =
  *      detail aktivity, hover = zvýraznění trasy) a mapa všech tras dne.
- *   5. „Akce“ (nový plán / default / kopie / smazat / sporty) volá stávající
- *      App.* a modaly – jen s jinými ID, aby se nebily s lištou kalendáře.
+ *      Den bez GPX mapu vůbec nezobrazí (žádné prázdné stavy): panel mapy se
+ *      schová a levý sloupec inspektoru se roztáhne na celou šířku.
  *
  * Formátování a texty aktivit berou hotové pomocné funkce Ui (fmtDate,
  * fmtTime, fmtDistance, isoDate, monthCells, MONTH_NAMES) a GpxCalendar
@@ -85,12 +85,7 @@ const Dashboard = {
             gpxChip: document.getElementById('dashGpxChipText'),
             planChip: document.getElementById('dashPlanChipText'),
 
-            newPlan: document.getElementById('dashBtnNewPlan'),
-            setDefault: document.getElementById('dashBtnSetDefaultPlan'),
-            copyPlan: document.getElementById('dashBtnCopyPlan'),
-            deletePlan: document.getElementById('dashBtnDeletePlan'),
-            editSports: document.getElementById('dashBtnEditSports'),
-
+            inspector: document.getElementById('dashInspector'),
             dayTitle: document.getElementById('dashDayTitle'),
             dayBadge: document.getElementById('dashDayBadge'),
             dayTotal: document.getElementById('dashDayTotal'),
@@ -101,12 +96,11 @@ const Dashboard = {
             planNote: document.getElementById('dashPlanNote'),
             gpxCount: document.getElementById('dashGpxCount'),
             gpxList: document.getElementById('dashGpxList'),
-            gpxEmpty: document.getElementById('dashGpxEmpty'),
 
+            mapPanel: document.getElementById('dashMapPanel'),
             mapHeading: document.getElementById('dashMapHeading'),
             mapMeta: document.getElementById('dashMapMeta'),
             dayMap: document.getElementById('dashDayMap'),
-            mapEmpty: document.getElementById('dashMapEmpty'),
 
             monthTitle: document.getElementById('dashMonthTitle'),
             prev: document.getElementById('dashPrevMonth'),
@@ -138,7 +132,7 @@ const Dashboard = {
         this.renderPlanBar();
     },
 
-    /** Napojení tlačítek dashboardu (kalendář, Akce, úprava dne, výběr plánu). */
+    /** Napojení tlačítek dashboardu (kalendář, úprava dne, výběr plánu). */
     bindButtons() {
         const els = this.els;
 
@@ -165,47 +159,6 @@ const Dashboard = {
 
                 if (item && typeof App !== 'undefined') {
                     App.selectPlan(Number(item.getAttribute('data-dash-plan-id')));
-                }
-            });
-        }
-
-        // Akce plánu – stejná logika jako v liště kalendáře (App / modaly)
-        if (els.newPlan) {
-            els.newPlan.addEventListener('click', () => {
-                if (typeof PlanModal !== 'undefined') {
-                    PlanModal.open();
-                }
-            });
-        }
-
-        if (els.setDefault) {
-            els.setDefault.addEventListener('click', () => {
-                if (typeof App !== 'undefined') {
-                    App.setDefaultPlan();
-                }
-            });
-        }
-
-        if (els.copyPlan) {
-            els.copyPlan.addEventListener('click', () => {
-                if (typeof CopyPlanModal !== 'undefined' && typeof App !== 'undefined') {
-                    CopyPlanModal.open(App.currentPlan());
-                }
-            });
-        }
-
-        if (els.deletePlan) {
-            els.deletePlan.addEventListener('click', () => {
-                if (typeof App !== 'undefined') {
-                    App.deletePlan();
-                }
-            });
-        }
-
-        if (els.editSports) {
-            els.editSports.addEventListener('click', () => {
-                if (typeof SportModal !== 'undefined') {
-                    SportModal.open();
                 }
             });
         }
@@ -546,7 +499,7 @@ const Dashboard = {
 
     /* ---------------- vykreslování: lišta ---------------- */
 
-    /** Vybraný plán v liště + položky dropdownu + stav tlačítek „Akce“. */
+    /** Vybraný plán v liště + položky dropdownu (stejný zdroj jako App.renderPlans). */
     renderPlanBar() {
         const els = this.els;
 
@@ -557,7 +510,6 @@ const Dashboard = {
         const plans = (typeof App !== 'undefined' && Array.isArray(App.plans)) ? App.plans : [];
         const current = this.currentPlan();
         const hasPlan = current !== null;
-        const isDefault = hasPlan && current.is_default === true;
 
         if (els.planLabel) {
             els.planLabel.textContent = hasPlan ? current.name : 'žádný';
@@ -582,30 +534,6 @@ const Dashboard = {
             } else {
                 plans.forEach((plan) => els.planMenu.appendChild(this.buildPlanMenuItem(plan, current)));
             }
-        }
-
-        if (els.setDefault) {
-            els.setDefault.disabled = !hasPlan || isDefault;
-            els.setDefault.title = isDefault
-                ? 'Tento plán je výchozí'
-                : 'Nastavit tento plán jako výchozí';
-
-            const icon = els.setDefault.querySelector('i');
-
-            if (icon) {
-                icon.className = 'bi ' + (isDefault ? 'bi-star-fill' : 'bi-star');
-            }
-        }
-
-        if (els.copyPlan) {
-            els.copyPlan.disabled = !hasPlan;
-            els.copyPlan.title = hasPlan
-                ? 'Zkopírovat plán „' + current.name + '“'
-                : 'Zkopírovat plán';
-        }
-
-        if (els.deletePlan) {
-            els.deletePlan.disabled = !hasPlan;
         }
 
         return els.planMenu || null;
@@ -765,7 +693,8 @@ const Dashboard = {
             }
 
             if (!totals.count) {
-                els.dayTotal.textContent = 'Bez GPX';
+                // den bez GPX: součet se vůbec nezobrazuje (uživatel pozná, že nic není)
+                els.dayTotal.textContent = '';
             } else if (parts.length) {
                 els.dayTotal.textContent = 'Celkem GPX: ' + parts.join(' · ');
             } else {
@@ -796,7 +725,7 @@ const Dashboard = {
         let noteText = '';
 
         if (!plan) {
-            noteText = 'Zatím žádný plán – vytvoř ho v „Akce → Nový plán“.';
+            noteText = 'Zatím žádný plán – vytvoř ho v „Tréninkové plány → Akce → Nový plán“.';
         } else if (!inRange) {
             noteText = 'Den je mimo rozsah plánu „' + plan.name + '“ ('
                 + Ui.fmtDate(plan.date_from) + ' – ' + Ui.fmtDate(plan.date_to) + ').';
@@ -817,7 +746,7 @@ const Dashboard = {
             els.planNote.classList.toggle('d-none', !noteText);
         }
 
-        // GPX aktivity dne
+        // GPX aktivity dne – počet stačí (0 aktivit = není co zobrazit, žádný prázdný text)
         if (els.gpxCount) {
             els.gpxCount.textContent = gpxList.length + ' '
                 + this.countWord(gpxList.length, ['aktivita', 'aktivity', 'aktivit']);
@@ -826,10 +755,6 @@ const Dashboard = {
         if (els.gpxList) {
             els.gpxList.textContent = '';
             gpxList.forEach((activity) => els.gpxList.appendChild(this.buildGpxRow(activity)));
-        }
-
-        if (els.gpxEmpty) {
-            els.gpxEmpty.classList.toggle('d-none', gpxList.length > 0);
         }
 
         return { date: iso, trainings: trainings.length, gpx: gpxList.length };
@@ -1254,8 +1179,9 @@ const Dashboard = {
 
     /**
      * Spodní řádek buňky: GPX štítky (vzdálenost / čas + „+N GPX“), nebo
-     * textový stav dne („Ručně splněno“, „Bez GPX“, „Budoucí“). Prázdný řádek
-     * se nevrací vůbec (žádná zbytečná čárkovaná linka).
+     * textový stav dne („Ručně splněno“, „Naplánováno“, „Budoucí“). Prázdný
+     * řádek se nevrací vůbec (žádná zbytečná čárkovaná linka); den bez GPX
+     * žádný text nemá – barva buňky stav ukazuje sama.
      *
      * @returns {HTMLElement|null}
      */
@@ -1302,7 +1228,7 @@ const Dashboard = {
                 return 'Ručně splněno';
             }
 
-            return String(iso) > todayIso ? 'Naplánováno' : 'Bez GPX';
+            return String(iso) > todayIso ? 'Naplánováno' : '';
         }
 
         return String(iso) > todayIso ? 'Budoucí' : '';
@@ -1492,7 +1418,9 @@ const Dashboard = {
 
     /**
      * Mapa všech tras vybraného dne (GpxMap – stejná mechanika jako v modalu
-     * dne). Bez tras se mapa schová a ukáže se prázdný stav.
+     * dne). Den bez GPX (bez tras) mapu vůbec nezobrazí: schová se celý panel
+     * mapy a levý sloupec inspektoru se roztáhne na celou šířku – žádný
+     * prázdný stav (uživatel pozná, že není co zobrazit).
      *
      * @returns {Object|null} instance GpxMap (null = žádné trasy / bez Leafletu)
      */
@@ -1539,8 +1467,12 @@ const Dashboard = {
         const hideMap = () => {
             els.dayMap.classList.add('d-none');
 
-            if (els.mapEmpty) {
-                els.mapEmpty.classList.remove('d-none');
+            if (els.mapPanel) {
+                els.mapPanel.classList.add('d-none');
+            }
+
+            if (els.inspector) {
+                els.inspector.classList.add('is-no-map');
             }
         };
 
@@ -1554,8 +1486,12 @@ const Dashboard = {
             return null;
         }
 
-        if (els.mapEmpty) {
-            els.mapEmpty.classList.add('d-none');
+        if (els.mapPanel) {
+            els.mapPanel.classList.remove('d-none');
+        }
+
+        if (els.inspector) {
+            els.inspector.classList.remove('is-no-map');
         }
 
         els.dayMap.classList.remove('d-none');
@@ -1579,46 +1515,30 @@ const Dashboard = {
 };
 
 /* -------------------------------------------------------------------------
- * Napojení na stávající SPA (assets/js/app.js) – žádný existující soubor se
- * nemění, jen se za běhu obalí hotové funkce:
- *   - App.routes + App.viewMeta + App.defaultRoute: přibude routa #/dashboard
- *     (výchozí routa dashboard.php), #/kalendar zůstává (klasický kalendář),
- *   - App.route: po přepnutí na #/dashboard se dashboard inicializuje/načte,
- *   - App.refreshCalendar: když je dashboard aktivní, překreslí se dashboard
- *     (skrytý kalendář plánů se kreslit nemusí),
- *   - App.renderPlans: po načtení/změně plánů se srovná i lišta dashboardu
- *     (dropdown plánu a tlačítka Akce),
- *   - GpxCalendar.refresh: po uložení/smazání aktivity se překreslí dashboard.
+ * Napojení na SPA (assets/js/app.js): routu #/dashboard, výchozí routu i volání
+ * Dashboard.activate() má app.js. Tady se jen obalí refresh funkce, aby se
+ * dashboard překreslil po každé změně dat:
+ *   - App.refreshCalendar: po změně plánu / tréninku (modal dne) se překreslí
+ *     kalendář (jako dřív) a k tomu dashboard, když je zrovna aktivní,
+ *   - App.renderPlans: po načtení / změně plánů se srovná lišta dashboardu
+ *     (dropdown aktuálního plánu),
+ *   - GpxCalendar.refresh: po uložení / smazání aktivity se překreslí dashboard.
  * ---------------------------------------------------------------------- */
 (function patchApp() {
     if (typeof App === 'undefined') {
         return;
     }
 
-    App.routes['#/dashboard'] = 'view-dashboard';
-    App.defaultRoute = '#/dashboard';
-    App.viewMeta['#/dashboard'] = { label: 'Přehled', icon: 'bi-speedometer2', group: 'plans' };
-
-    const baseRoute = App.route.bind(App);
-
-    App.route = function () {
-        const hash = baseRoute();
-
-        if (hash === Dashboard.ROUTE) {
-            Dashboard.activate();
-        }
-
-        return hash;
-    };
-
     const baseRefresh = App.refreshCalendar.bind(App);
 
     App.refreshCalendar = function () {
+        const result = baseRefresh();
+
         if (Dashboard.isActive()) {
-            return Dashboard.reload();
+            Dashboard.reload();
         }
 
-        return baseRefresh();
+        return result;
     };
 
     const baseRenderPlans = App.renderPlans.bind(App);

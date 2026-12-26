@@ -78,6 +78,8 @@ $hrZoneLabel = static function (array $band, int $index): string {
     <!-- Leaflet 1.9.4 (fáze 23) – mapy tras z GPX bodů; knihovna je lokálně -->
     <link rel="stylesheet" href="<?= $asset('/vendor/leaflet/leaflet.css') ?>">
     <link rel="stylesheet" href="<?= $asset('/assets/css/app.css') ?>">
+    <!-- vzhled dashboardu (výchozí routa #/dashboard, prefix dash-) -->
+    <link rel="stylesheet" href="<?= $asset('/assets/css/dashboard.css') ?>">
 	<link rel="apple-touch-icon" sizes="180x180" href="/favicons/apple-touch-icon.png">
 	<link rel="icon" type="image/png" sizes="32x32" href="/favicons/favicon-32x32.png">
 	<link rel="icon" type="image/png" sizes="16x16" href="/favicons/favicon-16x16.png">
@@ -87,21 +89,22 @@ $hrZoneLabel = static function (array $band, int $index): string {
 
 <!--
     Hlavní navbar (přepracování UI):
-      vlevo     značka (logo + název)
-      za ní     dva dropdowny – „Tréninkové plány | Knihovna | Statistiky“
-                a „GPX data | Statistiky GPX“ (dřív jeden dropdown Zobrazení)
+      vlevo     značka (logo + název „Tréninkové plány“) – klik = dashboard
+      za ní     odkaz „Dashboard“ (výchozí pohled #/dashboard) a dva dropdowny –
+                „Tréninkové plány | Knihovna | Statistiky“ a
+                „GPX data | Statistiky GPX“ (dřív jeden dropdown Zobrazení)
       vpravo    „Přidat GPX“ (nová aktivita) a úplně vpravo menu uživatele
 
     Výběr aktuálního plánu ani Akce plánu v navbaru nejsou – týkají se jen
-    plánování, takže mají vlastní lištu v kalendáři (#calendarToolbar níže).
-    ID prvků zůstala stejná, takže handlery v assets/js/app.js (initNavbar)
-    fungují beze změny logiky.
+    plánování, takže mají vlastní lištu v kalendáři (#calendarToolbar níže)
+    a vlastní lištu v dashboardu (#dashToolbar). ID prvků zůstala stejná,
+    takže handlery v assets/js/app.js (initNavbar) fungují beze změny logiky.
 -->
 <nav id="mainNavbar" class="navbar navbar-expand-lg navbar-light bg-white border-bottom fixed-top py-2">
     <div class="container-fluid d-flex align-items-center gap-2">
 
-        <!-- vlevo: značka (vzhled = text, klik = kalendář) -->
-        <a class="navbar-brand d-flex align-items-center gap-2 mb-0" href="#/kalendar">
+        <!-- vlevo: značka (vzhled = text, klik = dashboard) -->
+        <a class="navbar-brand d-flex align-items-center gap-2 mb-0" href="#/dashboard">
             <span aria-hidden="true"><img src="/favicons/favicon-32x32.png" /></span>
             <span class="d-none d-md-inline">Tréninkové plány</span>
         </a>
@@ -117,7 +120,16 @@ $hrZoneLabel = static function (array $band, int $index): string {
 
             <ul class="navbar-nav flex-row flex-wrap align-items-center gap-1 me-auto" id="mainMenu">
 
-                <!-- a) plánování: kalendář / knihovna / statistiky -->
+                <!-- a) dashboard – výchozí pohled (plán + GPX) -->
+                <li class="nav-item">
+                    <a class="btn btn-sm btn-light nav-icon-btn" id="navDashboardLink"
+                       href="#/dashboard" data-route="#/dashboard" title="Dashboard (plán + GPX)">
+                        <i class="bi bi-speedometer2" aria-hidden="true"></i>
+                        <span class="d-none d-lg-inline ms-1">Dashboard</span>
+                    </a>
+                </li>
+
+                <!-- b) plánování: kalendář / knihovna / statistiky -->
                 <li class="nav-item dropdown">
                     <button type="button" id="viewDropdownBtn"
                             class="btn btn-sm btn-light nav-icon-btn dropdown-toggle"
@@ -145,7 +157,7 @@ $hrZoneLabel = static function (array $band, int $index): string {
                     </ul>
                 </li>
 
-                <!-- b) GPX: data / statistiky -->
+                <!-- c) GPX: data / statistiky -->
                 <li class="nav-item dropdown">
                     <button type="button" id="gpxViewDropdownBtn"
                             class="btn btn-sm btn-light nav-icon-btn dropdown-toggle"
@@ -210,14 +222,148 @@ $hrZoneLabel = static function (array $band, int $index): string {
 
 <main id="app" class="container-fluid pt-5 mt-4">
     <!--
+        Dashboard / Přehled (Plán + GPX) – routa #/dashboard, výchozí pohled SPA.
+        Markup drží index.php, plní ho assets/js/dashboard.js:
+          - lišta: výběr aktuálního plánu a souhrny měsíce (GPX + plán),
+          - inspektor dne: tréninky plánu (s vlastním „Splněno“) a GPX aktivity,
+            vpravo mapa všech tras dne (den bez GPX mapu vůbec nezobrazí),
+          - měsíční mřížka se dvojími daty (plán + GPX) a navigací měsíců.
+    -->
+    <div id="view-dashboard" class="dash">
+
+        <!-- lišta: aktuální plán + souhrny měsíce -->
+        <section class="dash-toolbar" id="dashToolbar">
+            <div class="dash-toolbar-main">
+                <div class="dash-field">
+                    <span class="dash-field-label">Aktuální plán:</span>
+                    <div class="dropdown" id="dashPlanDropdown">
+                        <button type="button" id="dashPlanBtn"
+                                class="dash-btn dropdown-toggle" data-bs-toggle="dropdown"
+                                aria-expanded="false" title="Vybrat plán">
+                            <span id="dashPlanLabel">žádný</span>
+                        </button>
+                        <ul class="dropdown-menu" id="dashPlanMenu" aria-labelledby="dashPlanBtn">
+                            <li><span class="dropdown-item-text small text-muted">Zatím žádné plány</span></li>
+                        </ul>
+                    </div>
+                </div>
+
+                <span class="dash-sep d-none d-sm-block" aria-hidden="true"></span>
+
+                <div class="dash-chips">
+                    <span class="dash-chip dash-chip-gpx" id="dashGpxChip"
+                          title="GPX aktivity za zobrazený měsíc">
+                        <i class="bi bi-signpost-split" aria-hidden="true"></i>
+                        <span id="dashGpxChipText">GPX: 0 aktivit</span>
+                    </span>
+                    <span class="dash-chip dash-chip-plan" id="dashPlanChip"
+                          title="Splněné dny plánu v zobrazeném měsíci">
+                        <i class="bi bi-check-circle" aria-hidden="true"></i>
+                        <span id="dashPlanChipText">Plán splněn: – / – dnů</span>
+                    </span>
+                </div>
+            </div>
+        </section>
+
+        <!-- inspektor vybraného dne: vlevo plán + GPX, vpravo mapa všech tras dne -->
+        <section class="dash-inspector" id="dashInspector" aria-live="polite">
+            <div class="dash-inspector-left">
+                <div class="dash-inspector-head">
+                    <div class="dash-inspector-title">
+                        <h2 id="dashDayTitle">–</h2>
+                        <span class="dash-badge dash-badge-neutral" id="dashDayBadge"></span>
+                    </div>
+                    <span class="dash-total" id="dashDayTotal"></span>
+                </div>
+
+                <div class="dash-section">
+                    <div class="dash-section-head">
+                        <span class="dash-section-title" id="dashPlanHeading">Tréninkový plán</span>
+                        <button type="button" class="dash-link-btn" id="dashEditDayBtn" disabled
+                                title="Upravit tréninky dne (přidat, upravit, smazat)">
+                            <i class="bi bi-pencil-square" aria-hidden="true"></i> Upravit den
+                        </button>
+                    </div>
+                    <div id="dashPlanList" class="dash-plan-list"></div>
+                    <p class="dash-empty d-none" id="dashPlanEmpty">Žádný trénink v tento den.</p>
+                    <p class="dash-note d-none" id="dashPlanNote"></p>
+                </div>
+
+                <div class="dash-section">
+                    <div class="dash-section-head">
+                        <span class="dash-count" id="dashGpxCount">0 aktivit</span>
+                    </div>
+                    <div id="dashGpxList" class="dash-gpx-list"></div>
+                </div>
+            </div>
+
+            <!-- mapa dne: bez GPX (bez tras) se celý panel schová – prázdný stav se neukazuje -->
+            <div class="dash-inspector-right" id="dashMapPanel">
+                <div class="dash-map-head">
+                    <span class="dash-section-title" id="dashMapHeading">Mapa dne</span>
+                    <span class="dash-total" id="dashMapMeta"></span>
+                </div>
+                <div class="dash-map-box">
+                    <div id="dashDayMap" class="gpx-map dash-map" data-role="dash-day-map"></div>
+                </div>
+            </div>
+        </section>
+
+        <!-- měsíční mřížka se dvojími daty (plán + GPX) -->
+        <section class="dash-calendar" id="dashCalendar">
+            <div class="dash-cal-head">
+                <div class="dash-cal-title-wrap">
+                    <h1 id="dashMonthTitle">–</h1>
+                </div>
+                <div class="dash-cal-nav">
+                    <button type="button" id="dashPrevMonth" class="dash-icon-btn"
+                            title="Předchozí měsíc" aria-label="Předchozí měsíc">
+                        <i class="bi bi-chevron-left" aria-hidden="true"></i>
+                    </button>
+                    <button type="button" id="dashToday" class="dash-btn"
+                            title="Přejít na dnešní den">Dnes</button>
+                    <button type="button" id="dashNextMonth" class="dash-icon-btn"
+                            title="Další měsíc" aria-label="Další měsíc">
+                        <i class="bi bi-chevron-right" aria-hidden="true"></i>
+                    </button>
+                </div>
+            </div>
+
+            <div class="dash-weekdays" aria-hidden="true">
+                <span>PO</span><span>ÚT</span><span>ST</span><span>ČT</span>
+                <span>PÁ</span><span>SO</span><span>NE</span>
+            </div>
+
+            <!-- buňky měsíce kreslí Dashboard.renderGrid() v dashboard.js -->
+            <div id="dashGrid" class="dash-grid"></div>
+
+            <div class="dash-cal-foot">
+                <span class="dash-total" id="dashMonthSummary"></span>
+                <span class="dash-links">
+                    <a class="dash-link" href="#/gpx_data">
+                        GPX data <i class="bi bi-arrow-right" aria-hidden="true"></i>
+                    </a>
+                    <a class="dash-link" href="#/gpx_stats">
+                        Statistiky GPX <i class="bi bi-arrow-right" aria-hidden="true"></i>
+                    </a>
+                    <a class="dash-link" href="#/stats">
+                        Statistiky plánů <i class="bi bi-arrow-right" aria-hidden="true"></i>
+                    </a>
+                </span>
+            </div>
+        </section>
+
+    </div>
+
+    <!--
         Kalendář (routa #/kalendar) – vlastní lišta na šířku kalendáře:
           vlevo  výběr aktuálního plánu (přesunutý z hlavního navbaru)
           vpravo Akce plánu (nový / default / kopie / smazání / sporty)
         Týká se to jen plánování tréninků, proto to není v hlavním navbaru.
         Markup drží index.php, obsah lišty plní App.initNavbar()/renderPlans(),
-        mřížku měsíců pak Calendar.init() do #calendarLayout.
+        mřížku měsíců pak Calendar.render() do #calendarLayout.
     -->
-    <div id="view-calendar">
+    <div id="view-calendar" style="display:none">
         <div class="card calendar-toolbar mb-3" id="calendarToolbar">
             <div class="card-body py-2 d-flex flex-wrap align-items-center justify-content-between gap-2">
                 <div id="planBar" class="d-flex align-items-center gap-2">
@@ -992,5 +1138,7 @@ $hrZoneLabel = static function (array $band, int $index): string {
 <script src="<?= $asset('/assets/js/modals/copy_plan.js') ?>"></script>
 <script src="<?= $asset('/assets/js/modals/activity.js') ?>"></script>
 <script src="<?= $asset('/assets/js/app.js') ?>"></script>
+<!-- dashboard (routa #/dashboard) – až po app.js, obaluje jeho refresh funkce -->
+<script src="<?= $asset('/assets/js/dashboard.js') ?>"></script>
 </body>
 </html>
