@@ -1,0 +1,764 @@
+<!DOCTYPE html><html lang="cs"><head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Statistiky — Možnost 1: Plán vs. GPX přehled — Tréninkové plány</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config">/** @type {import('tailwindcss').Config} */
+globalThis.tailwind = globalThis.tailwind || {};
+globalThis.tailwind.config = {
+  darkMode: 'class',
+  theme: {
+    extend: {
+      colors: {
+        'gpx': '#0F766E',
+        'on-gpx': '#FFFFFF',
+        'gpx-container': '#CCFBF1',
+        'on-gpx-container': '#134E4A',
+        'success': '#15803D',
+        'on-success': '#FFFFFF',
+        'success-container': '#DCFCE7',
+        'on-success-container': '#14532D',
+        'warning': '#B45309',
+        'on-warning': '#FFFFFF',
+        'warning-container': '#FEF3C7',
+        'on-warning-container': '#78350F',
+        'light-primary': '#0047C1',
+        'light-on-primary': '#FFFFFF',
+        'light-primary-container': '#155EEF',
+        'light-on-primary-container': '#E7EAFF',
+        'light-secondary': '#475C9A',
+        'light-on-secondary': '#FFFFFF',
+        'light-secondary-container': '#DBE1FF',
+        'light-on-secondary-container': '#142C69',
+        'light-tertiary': '#943000',
+        'light-on-tertiary': '#FFFFFF',
+        'light-tertiary-container': '#FFDBCF',
+        'light-on-tertiary-container': '#5B1A00',
+        'light-error': '#BA1A1A',
+        'light-on-error': '#FFFFFF',
+        'light-error-container': '#FEE2E2',
+        'light-on-error-container': '#93000A',
+        'light-background': '#F8FAFC',
+        'light-on-background': '#0F172A',
+        'light-surface': '#F8FAFC',
+        'light-surface-dim': '#E2E8F0',
+        'light-surface-bright': '#FFFFFF',
+        'light-surface-container-lowest': '#FFFFFF',
+        'light-surface-container-low': '#F1F5F9',
+        'light-surface-container': '#E2E8F0',
+        'light-surface-container-high': '#CBD5E1',
+        'light-surface-container-highest': '#94A3B8',
+        'light-on-surface': '#0F172A',
+        'light-surface-variant': '#E2E8F0',
+        'light-on-surface-variant': '#475569',
+        'light-outline': '#64748B',
+        'light-outline-variant': '#E2E8F0',
+        'light-inverse-surface': '#1E293B',
+        'light-inverse-on-surface': '#F8FAFC',
+        'light-inverse-primary': '#B4C5FF',
+        'light-shadow': '#000000',
+        'light-scrim': '#000000',
+        'dark-primary': '#B4C5FF',
+        'dark-on-primary': '#002979',
+        'dark-primary-container': '#155EEF',
+        'dark-on-primary-container': '#E7EAFF',
+        'dark-secondary': '#B4C5FF',
+        'dark-on-secondary': '#142C69',
+        'dark-secondary-container': '#314683',
+        'dark-on-secondary-container': '#DBE1FF',
+        'dark-tertiary': '#FFB59B',
+        'dark-on-tertiary': '#5B1A00',
+        'dark-tertiary-container': '#BD3F00',
+        'dark-on-tertiary-container': '#FFE5DC',
+        'dark-error': '#FFB4AB',
+        'dark-on-error': '#690005',
+        'dark-error-container': '#93000A',
+        'dark-on-error-container': '#FFDAD6',
+        'dark-background': '#0F172A',
+        'dark-on-background': '#F1F5F9',
+        'dark-surface': '#0F172A',
+        'dark-surface-dim': '#0B1120',
+        'dark-surface-bright': '#1E293B',
+        'dark-surface-container-lowest': '#0B1120',
+        'dark-surface-container-low': '#1E293B',
+        'dark-surface-container': '#334155',
+        'dark-surface-container-high': '#475569',
+        'dark-surface-container-highest': '#64748B',
+        'dark-on-surface': '#F1F5F9',
+        'dark-surface-variant': '#334155',
+        'dark-on-surface-variant': '#CBD5E1',
+        'dark-outline': '#94A3B8',
+        'dark-outline-variant': '#334155',
+        'dark-inverse-surface': '#F1F5F9',
+        'dark-inverse-on-surface': '#0F172A',
+        'dark-inverse-primary': '#0052DC',
+        'dark-shadow': '#000000',
+        'dark-scrim': '#000000',
+      },
+      borderRadius: {
+        'sm': '6px',
+        'DEFAULT': '8px',
+        'md': '12px',
+        'lg': '16px',
+        'full': '9999px',
+      },
+      spacing: {
+        'gutter-xs': '4px',
+        'gutter-sm': '8px',
+        'gutter-md': '12px',
+        'gutter-lg': '16px',
+        'gutter-xl': '24px',
+        'section': '32px',
+        'page-margin': '24px',
+      },
+      fontFamily: {
+        'display': ['"Red Hat Display"', 'sans-serif'],
+        'headline': ['"Red Hat Display"', 'sans-serif'],
+        'title': ['"Instrument Sans"', 'sans-serif'],
+        'body': ['"Instrument Sans"', 'sans-serif'],
+        'label': ['"Instrument Sans"', 'sans-serif'],
+        'mono': ['"Spline Sans Mono"', 'monospace'],
+      },
+      fontSize: {
+        'display-md': ['36px', { lineHeight: '42px', letterSpacing: '-0.5px', fontWeight: '700' }],
+        'display-md-mobile': ['28px', { lineHeight: '34px', letterSpacing: '-0.25px', fontWeight: '700' }],
+        'headline-lg': ['24px', { lineHeight: '30px', letterSpacing: '-0.25px', fontWeight: '700' }],
+        'headline-md': ['18px', { lineHeight: '24px', letterSpacing: '0px', fontWeight: '600' }],
+        'title-md': ['15px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '600' }],
+        'body-md': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-sm': ['12px', { lineHeight: '16px', letterSpacing: '0px', fontWeight: '400' }],
+        'label-lg': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '600' }],
+        'label-sm': ['12px', { lineHeight: '16px', letterSpacing: '0.2px', fontWeight: '600' }],
+        'mono-md': ['13px', { lineHeight: '18px', letterSpacing: '0px', fontWeight: '500' }],
+        'mono-sm': ['12px', { lineHeight: '16px', letterSpacing: '0px', fontWeight: '500' }],
+      },
+      transitionDuration: {
+        'state-change': '120ms',
+        'surface-enter': '200ms',
+      },
+      transitionDelay: {
+        'state-change': '0ms',
+        'surface-enter': '0ms',
+      },
+      transitionTimingFunction: {
+        'state-change': 'ease-out',
+        'surface-enter': 'cubic-bezier(0.2, 0, 0, 1)',
+      },
+    },
+  },
+};
+if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
+</script>
+  <link href="https://fonts.googleapis.com/css2?family=Red+Hat+Display:wght@600;700&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;600&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Spline+Sans+Mono:wght@500&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=block" rel="stylesheet">
+  <style>
+    .material-symbols-outlined { display: inline-block; width: 1em; height: 1em; line-height: 1 !important; box-sizing: content-box; overflow: hidden; white-space: nowrap; direction: ltr; vertical-align: middle; }
+    [hidden] { display: none !important; }
+  </style>
+</head>
+<body class="bg-light-surface text-light-on-surface min-h-[1024px] flex flex-col" data-stitch-vh="min-h-[1024px]===min-h-screen">
+
+  <!-- Shared App Header -->
+  <header class="bg-light-surface-container-lowest border-b border-light-outline-variant sticky top-0 z-30">
+    <div class="max-w-[1440px] mx-auto px-gutter-xl h-14 flex items-center justify-between gap-gutter-lg">
+      <div class="flex items-center gap-gutter-xl">
+        <a href="#" class="flex items-center gap-gutter-sm text-light-on-surface">
+          <span class="w-8 h-8 rounded bg-light-primary text-light-on-primary inline-flex items-center justify-center">
+            <span class="material-symbols-outlined text-[20px]">calendar_month</span>
+          </span>
+          <span class="font-headline text-headline-md" data-design-text-token="headline-md">Tréninkové plány</span>
+        </a>
+
+        <nav class="hidden md:flex items-center gap-gutter-sm" aria-label="Hlavní navigace">
+          <a href="#" class="inline-flex items-center gap-gutter-xs px-gutter-md py-gutter-xs rounded text-light-on-surface-variant hover:bg-light-surface-container-low font-label text-label-lg transition-colors duration-state-change">
+            <span class="material-symbols-outlined text-[18px]">dashboard</span>
+            <span data-design-text-token="label-lg">Přehled (Plán + GPX)</span>
+          </a>
+          <a href="#" class="inline-flex items-center gap-gutter-xs px-gutter-md py-gutter-xs rounded text-light-on-surface-variant hover:bg-light-surface-container-low font-label text-label-lg transition-colors duration-state-change">
+            <span class="material-symbols-outlined text-[18px]">event_note</span>
+            <span data-design-text-token="label-lg">Tréninkové plány</span>
+          </a>
+          <a href="#" class="inline-flex items-center gap-gutter-xs px-gutter-md py-gutter-xs rounded text-light-on-surface-variant hover:bg-light-surface-container-low font-label text-label-lg transition-colors duration-state-change">
+            <span class="material-symbols-outlined text-[18px]">show_chart</span>
+            <span data-design-text-token="label-lg">GPX data</span>
+          </a>
+          <a href="#" class="inline-flex items-center gap-gutter-xs px-gutter-md py-gutter-xs rounded bg-light-secondary-container text-light-on-secondary-container font-label text-label-lg">
+            <span class="material-symbols-outlined text-[18px]">bar_chart</span>
+            <span data-design-text-token="label-lg">Statistiky</span>
+          </a>
+        </nav>
+      </div>
+
+      <div class="flex items-center gap-gutter-md">
+        <!-- COMPONENT: button-with-icon -->
+        <button data-component-id="button-with-icon" data-component-type="button" data-component-variant="with-icon" type="button" class="inline-flex items-center justify-center gap-gutter-sm px-gutter-lg py-gutter-sm rounded bg-light-primary text-light-on-primary font-label text-label-lg hover:bg-light-primary-container transition-colors duration-state-change ease-state-change">
+          <span class="material-symbols-outlined text-[18px]" aria-hidden="true">upload_file</span>
+          <span data-design-text-token="label-lg">Přidat GPX</span>
+        </button>
+
+        <button type="button" class="inline-flex items-center gap-gutter-xs px-gutter-sm py-gutter-xs rounded text-light-on-surface-variant hover:bg-light-surface-container-low font-label text-label-lg">
+          <span class="material-symbols-outlined text-[20px]">account_circle</span>
+          <span data-design-text-token="label-lg">tik</span>
+          <span class="material-symbols-outlined text-[16px]">expand_more</span>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- Main Workspace -->
+  <main class="flex-1 max-w-[1440px] w-full mx-auto px-gutter-xl py-gutter-xl flex flex-col gap-gutter-lg">
+
+    <!-- Page Header & Unified Filters -->
+    <section class="bg-light-surface-container-lowest border border-light-outline-variant rounded-md p-gutter-lg flex flex-wrap items-center justify-between gap-gutter-lg">
+      <div class="flex flex-col gap-gutter-xs">
+        <div class="flex flex-wrap items-center gap-gutter-sm">
+          <h1 class="font-headline text-headline-lg text-light-on-surface" data-design-text-token="headline-lg">Statistiky: Plán vs. GPX</h1>
+          <span class="inline-flex items-center gap-gutter-xs px-gutter-sm py-gutter-xs rounded-full bg-light-secondary-container text-light-on-secondary-container font-label text-label-sm" data-design-text-token="label-sm">Možnost 1 · Sjednocený přehled</span>
+        </div>
+        <p class="font-body text-body-sm text-light-on-surface-variant tabular-nums" data-design-text-token="body-sm">
+          Plán: 1. 12. 2026 – 31. 12. 2026 (úspěšnost k 26. 12. 2026) · GPX: 6. 12. 2026 – 24. 12. 2026 (32 aktivit · 14 aktivních dnů)
+        </p>
+      </div>
+
+      <div class="flex flex-wrap items-center gap-gutter-sm">
+        <label class="inline-flex items-center gap-gutter-xs px-gutter-md py-gutter-xs rounded border border-light-outline-variant bg-light-surface-container-lowest">
+          <span class="material-symbols-outlined text-[16px] text-light-on-surface-variant">event_note</span>
+          <select id="filter-plan" aria-label="Filtr plánu" class="border-0 bg-transparent p-0 pr-6 font-label text-label-lg text-light-on-surface focus:ring-0">
+            <option value="all">Všechny plány (prosinec)</option>
+            <option value="prosinec">prosinec</option>
+          </select>
+        </label>
+
+        <label class="inline-flex items-center gap-gutter-xs px-gutter-md py-gutter-xs rounded border border-light-outline-variant bg-light-surface-container-lowest">
+          <span class="material-symbols-outlined text-[16px] text-light-on-surface-variant">directions_run</span>
+          <select id="filter-sport" aria-label="Filtr sportu" class="border-0 bg-transparent p-0 pr-6 font-label text-label-lg text-light-on-surface focus:ring-0">
+            <option value="all">Všechny sporty</option>
+            <option value="nordic">Nordic walking</option>
+            <option value="chuze">Chůze</option>
+            <option value="beh">Běh</option>
+            <option value="plavani">Plavání</option>
+          </select>
+        </label>
+      </div>
+    </section>
+
+    <!-- Row 1: 4 Unified Comparison KPI Cards -->
+    <section class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-gutter-lg">
+      <!-- KPI 1: Vzdálenost Plán vs GPX -->
+      <article class="bg-light-surface-container-lowest border border-light-outline-variant rounded-md p-gutter-lg flex flex-col justify-between gap-gutter-sm">
+        <div class="flex items-center justify-between gap-gutter-sm">
+          <span class="font-label text-label-sm text-light-on-surface-variant" data-design-text-token="label-sm">VZDÁLENOST (GPX VS. PLÁN)</span>
+          <span class="material-symbols-outlined text-[18px] text-light-primary">straighten</span>
+        </div>
+        <div class="flex items-center gap-gutter-sm">
+          <span class="font-display text-display-md text-gpx tabular-nums" data-design-text-token="display-md">110,6 km</span>
+          <span class="font-mono text-mono-md text-light-on-surface-variant tabular-nums" data-design-text-token="mono-md">/ 128 km</span>
+        </div>
+        <div class="flex items-center justify-between gap-gutter-sm pt-gutter-xs border-t border-light-outline-variant">
+          <span class="font-body text-body-sm text-light-on-surface-variant tabular-nums" data-design-text-token="body-sm">V plánech odtrénováno: 72 km</span>
+          <span class="inline-flex items-center px-gutter-sm py-gutter-xs rounded-full bg-gpx-container text-on-gpx-container font-mono text-mono-sm tabular-nums" data-design-text-token="mono-sm">86 %</span>
+        </div>
+      </article>
+
+      <!-- KPI 2: Úspěšnost tréninkového plánu -->
+      <article class="bg-light-surface-container-lowest border border-light-outline-variant rounded-md p-gutter-lg flex flex-col justify-between gap-gutter-sm">
+        <div class="flex items-center justify-between gap-gutter-sm">
+          <span class="font-label text-label-sm text-light-on-surface-variant" data-design-text-token="label-sm">ÚSPĚŠNOST PLÁNU</span>
+          <span class="material-symbols-outlined text-[18px] text-warning">task_alt</span>
+        </div>
+        <div class="flex items-center gap-gutter-sm">
+          <span class="font-display text-display-md text-light-on-surface tabular-nums" data-design-text-token="display-md">53 %</span>
+          <span class="font-body text-body-sm text-light-on-surface-variant tabular-nums" data-design-text-token="body-sm">26 z 49 tréninků</span>
+        </div>
+        <div class="flex flex-col gap-gutter-xs pt-gutter-xs border-t border-light-outline-variant">
+          <div class="w-full h-2 rounded-full bg-light-surface-container overflow-hidden">
+            <div class="h-full bg-light-primary rounded-full" style="width: 53%;"></div>
+          </div>
+          <span class="font-body text-body-sm text-light-error tabular-nums" data-design-text-token="body-sm">Po termínu: 22 tréninků · 34 km</span>
+        </div>
+      </article>
+
+      <!-- KPI 3: Reálná aktivita & Čas (GPX) -->
+      <article class="bg-light-surface-container-lowest border border-light-outline-variant rounded-md p-gutter-lg flex flex-col justify-between gap-gutter-sm">
+        <div class="flex items-center justify-between gap-gutter-sm">
+          <span class="font-label text-label-sm text-light-on-surface-variant" data-design-text-token="label-sm">REÁLNÝ ČAS &amp; AKTIVITY (GPX)</span>
+          <span class="material-symbols-outlined text-[18px] text-gpx">schedule</span>
+        </div>
+        <div class="flex items-center gap-gutter-sm">
+          <span class="font-display text-display-md text-light-on-surface tabular-nums" data-design-text-token="display-md">26:33:53</span>
+        </div>
+        <div class="flex items-center justify-between gap-gutter-sm pt-gutter-xs border-t border-light-outline-variant">
+          <span class="font-body text-body-sm text-light-on-surface-variant tabular-nums" data-design-text-token="body-sm">32 aktivit · Ø 3,5 km</span>
+          <span class="font-mono text-mono-sm text-gpx tabular-nums" data-design-text-token="mono-sm">v pohybu 24:48:05</span>
+        </div>
+      </article>
+
+      <!-- KPI 4: Fyziologie & Převýšení -->
+      <article class="bg-light-surface-container-lowest border border-light-outline-variant rounded-md p-gutter-lg flex flex-col justify-between gap-gutter-sm">
+        <div class="flex items-center justify-between gap-gutter-sm">
+          <span class="font-label text-label-sm text-light-on-surface-variant" data-design-text-token="label-sm">TEPY, STOUPÁNÍ &amp; ENERGIE</span>
+          <span class="material-symbols-outlined text-[18px] text-light-tertiary">favorite</span>
+        </div>
+        <div class="flex items-center gap-gutter-sm">
+          <span class="font-display text-display-md text-light-on-surface tabular-nums" data-design-text-token="display-md">99 bpm</span>
+          <span class="font-mono text-mono-sm text-light-on-surface-variant tabular-nums" data-design-text-token="mono-sm">max 158 bpm</span>
+        </div>
+        <div class="flex items-center justify-between gap-gutter-sm pt-gutter-xs border-t border-light-outline-variant">
+          <span class="font-body text-body-sm text-light-on-surface-variant tabular-nums" data-design-text-token="body-sm">Stoupání: 639 m</span>
+          <span class="font-mono text-mono-sm text-light-on-surface tabular-nums" data-design-text-token="mono-sm">8 469 kcal</span>
+        </div>
+      </article>
+    </section>
+
+    <!-- Row 2: Cumulative Progress (7 cols) + Podíl sportů & HR zóny (5 cols) -->
+    <section class="grid grid-cols-1 lg:grid-cols-12 gap-gutter-lg items-stretch">
+      <!-- Cumulative Progress Chart -->
+      <article class="lg:col-span-7 bg-light-surface-container-lowest border border-light-outline-variant rounded-md p-gutter-lg flex flex-col justify-between gap-gutter-md">
+        <div class="flex flex-wrap items-center justify-between gap-gutter-md">
+          <div>
+            <h2 class="font-headline text-headline-md text-light-on-surface" data-design-text-token="headline-md">Kumulativní progres v čase</h2>
+            <p class="font-body text-body-sm text-light-on-surface-variant" data-design-text-token="body-sm">Naplánováno vs. odtrénováno v plánu vs. reálná GPX data</p>
+          </div>
+          <div class="inline-flex rounded border border-light-outline-variant bg-light-surface-container-low p-gutter-xs" role="tablist" aria-label="Metrika grafu">
+            <button type="button" data-metric="distance" class="metric-tab px-gutter-md py-gutter-xs rounded bg-light-on-surface text-light-surface-container-lowest font-label text-label-sm" data-design-text-token="label-sm">Vzdálenost</button>
+            <button type="button" data-metric="time" class="metric-tab px-gutter-md py-gutter-xs rounded text-light-on-surface-variant hover:text-light-on-surface font-label text-label-sm" data-design-text-token="label-sm">Čas</button>
+            <button type="button" data-metric="workouts" class="metric-tab px-gutter-md py-gutter-xs rounded text-light-on-surface-variant hover:text-light-on-surface font-label text-label-sm" data-design-text-token="label-sm">Tréninky</button>
+          </div>
+        </div>
+
+        <div class="flex flex-wrap items-center gap-gutter-lg">
+          <span class="inline-flex items-center gap-gutter-xs font-body text-body-sm text-light-on-surface-variant" data-design-text-token="body-sm">
+            <span class="w-2.5 h-2.5 rounded-full bg-light-primary inline-block"></span>
+            Naplánováno (<span id="legend-plan" class="font-mono text-mono-sm tabular-nums" data-design-text-token="mono-sm">128 km</span>)
+          </span>
+          <span class="inline-flex items-center gap-gutter-xs font-body text-body-sm text-light-on-surface-variant" data-design-text-token="body-sm">
+            <span class="w-2.5 h-2.5 rounded-full bg-gpx inline-block"></span>
+            GPX realita (<span id="legend-gpx" class="font-mono text-mono-sm tabular-nums" data-design-text-token="mono-sm">110,6 km</span>)
+          </span>
+          <span class="inline-flex items-center gap-gutter-xs font-body text-body-sm text-light-on-surface-variant" data-design-text-token="body-sm">
+            <span class="w-2.5 h-2.5 rounded-full bg-success inline-block"></span>
+            Odtrénováno v plánu (<span id="legend-done" class="font-mono text-mono-sm tabular-nums" data-design-text-token="mono-sm">72 km</span>)
+          </span>
+        </div>
+
+        <!-- Clean SVG Cumulative Line/Area Chart -->
+        <div class="w-full overflow-hidden">
+          <svg id="cumulative-svg" viewBox="0 0 680 230" class="w-full h-56">
+            <!-- Horizontal gridlines -->
+            <line x1="44" y1="20" x2="660" y2="20" stroke="#E2E8F0" stroke-width="1"></line>
+            <line x1="44" y1="70" x2="660" y2="70" stroke="#E2E8F0" stroke-width="1"></line>
+            <line x1="44" y1="120" x2="660" y2="120" stroke="#E2E8F0" stroke-width="1"></line>
+            <line x1="44" y1="170" x2="660" y2="170" stroke="#E2E8F0" stroke-width="1"></line>
+            <line x1="44" y1="195" x2="660" y2="195" stroke="#CBD5E1" stroke-width="1"></line>
+
+            <!-- Y-axis labels -->
+            <text id="y-max" x="36" y="24" text-anchor="end" fill="#64748B" font-size="11" font-family="Spline Sans Mono">150</text>
+            <text id="y-mid2" x="36" y="74" text-anchor="end" fill="#64748B" font-size="11" font-family="Spline Sans Mono">100</text>
+            <text id="y-mid1" x="36" y="124" text-anchor="end" fill="#64748B" font-size="11" font-family="Spline Sans Mono">50</text>
+            <text x="36" y="199" text-anchor="end" fill="#64748B" font-size="11" font-family="Spline Sans Mono">0</text>
+
+            <!-- Planned Area & Line -->
+            <polygon id="area-plan" points="44,195 44,190 120,178 200,155 280,136 360,115 440,95 520,76 600,60 660,46 660,195" fill="#DBE1FF" fill-opacity="0.45"></polygon>
+            <polyline id="line-plan" points="44,190 120,178 200,155 280,136 360,115 440,95 520,76 600,60 660,46" fill="none" stroke="#0047C1" stroke-width="2.5" stroke-linejoin="round"></polyline>
+
+            <!-- GPX Reality Line (up to 24. pro) -->
+            <polyline id="line-gpx" points="44,195 120,195 200,164 280,142 360,118 440,92 520,66 545,66" fill="none" stroke="#0F766E" stroke-width="2.5" stroke-dasharray="5 3" stroke-linejoin="round"></polyline>
+
+            <!-- Plan Completed Area & Line -->
+            <polygon id="area-done" points="44,195 120,195 200,175 280,162 360,148 440,135 520,122 575,112 660,112 660,195" fill="#DCFCE7" fill-opacity="0.55"></polygon>
+            <polyline id="line-done" points="44,195 120,195 200,175 280,162 360,148 440,135 520,122 575,112 660,112" fill="none" stroke="#15803D" stroke-width="2.5" stroke-linejoin="round"></polyline>
+
+            <!-- X-axis dates -->
+            <text x="64" y="216" text-anchor="middle" fill="#64748B" font-size="11" font-family="Instrument Sans">2. pro</text>
+            <text x="150" y="216" text-anchor="middle" fill="#64748B" font-size="11" font-family="Instrument Sans">6. pro</text>
+            <text x="236" y="216" text-anchor="middle" fill="#64748B" font-size="11" font-family="Instrument Sans">10. pro</text>
+            <text x="322" y="216" text-anchor="middle" fill="#64748B" font-size="11" font-family="Instrument Sans">14. pro</text>
+            <text x="408" y="216" text-anchor="middle" fill="#64748B" font-size="11" font-family="Instrument Sans">18. pro</text>
+            <text x="494" y="216" text-anchor="middle" fill="#64748B" font-size="11" font-family="Instrument Sans">22. pro</text>
+            <text x="580" y="216" text-anchor="middle" fill="#64748B" font-size="11" font-family="Instrument Sans">26. pro</text>
+            <text x="648" y="216" text-anchor="middle" fill="#64748B" font-size="11" font-family="Instrument Sans">30. pro</text>
+          </svg>
+        </div>
+      </article>
+
+      <!-- Right: Podíl sportů Donut + HR zóny -->
+      <article class="lg:col-span-5 bg-light-surface-container-lowest border border-light-outline-variant rounded-md p-gutter-lg flex flex-col justify-between gap-gutter-lg">
+        <!-- Podíl sportů (GPX) -->
+        <div class="flex flex-col gap-gutter-md">
+          <div class="flex items-center justify-between">
+            <h2 class="font-headline text-headline-md text-light-on-surface" data-design-text-token="headline-md">Podíl sportů (GPX)</h2>
+            <span class="font-mono text-mono-sm text-light-on-surface-variant tabular-nums" data-design-text-token="mono-sm">110,6 km</span>
+          </div>
+
+          <div class="flex items-center gap-gutter-xl">
+            <!-- Donut SVG -->
+            <svg viewBox="0 0 120 120" class="w-28 h-28 shrink-0">
+              <circle cx="60" cy="60" r="42" fill="none" stroke="#E2E8F0" stroke-width="18"></circle>
+              <!-- Nordic walking 62% -->
+              <circle cx="60" cy="60" r="42" fill="none" stroke="#0047C1" stroke-width="18" stroke-dasharray="163.6 263.9" stroke-dashoffset="0" transform="rotate(-90 60 60)"></circle>
+              <!-- Chůze 36% -->
+              <circle cx="60" cy="60" r="42" fill="none" stroke="#0F766E" stroke-width="18" stroke-dasharray="95.0 263.9" stroke-dashoffset="-163.6" transform="rotate(-90 60 60)"></circle>
+              <!-- Plavání 2% -->
+              <circle cx="60" cy="60" r="42" fill="none" stroke="#B45309" stroke-width="18" stroke-dasharray="5.3 263.9" stroke-dashoffset="-258.6" transform="rotate(-90 60 60)"></circle>
+              <text x="60" y="64" text-anchor="middle" fill="#0F172A" font-size="13" font-weight="700" font-family="Spline Sans Mono">32</text>
+            </svg>
+
+            <div class="flex-1 flex flex-col gap-gutter-sm">
+              <div class="flex items-center justify-between">
+                <span class="inline-flex items-center gap-gutter-xs font-body text-body-md text-light-on-surface" data-design-text-token="body-md">
+                  <span class="w-2.5 h-2.5 rounded-full bg-light-primary inline-block"></span>
+                  Nordic walking
+                </span>
+                <span class="font-mono text-mono-sm text-light-on-surface tabular-nums" data-design-text-token="mono-sm">62 % · 69,0 km</span>
+              </div>
+              <div class="flex items-center justify-between">
+                <span class="inline-flex items-center gap-gutter-xs font-body text-body-md text-light-on-surface" data-design-text-token="body-md">
+                  <span class="w-2.5 h-2.5 rounded-full bg-gpx inline-block"></span>
+                  Chůze
+                </span>
+                <span class="font-mono text-mono-sm text-light-on-surface tabular-nums" data-design-text-token="mono-sm">36 % · 39,3 km</span>
+              </div>
+              <div class="flex items-center justify-between">
+                <span class="inline-flex items-center gap-gutter-xs font-body text-body-md text-light-on-surface" data-design-text-token="body-md">
+                  <span class="w-2.5 h-2.5 rounded-full bg-warning inline-block"></span>
+                  Plavání
+                </span>
+                <span class="font-mono text-mono-sm text-light-on-surface tabular-nums" data-design-text-token="mono-sm">2 % · 2,4 km</span>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- HR zóny -->
+        <div class="flex flex-col gap-gutter-sm pt-gutter-md border-t border-light-outline-variant">
+          <div class="flex items-center justify-between gap-gutter-sm">
+            <span class="font-title text-title-md text-light-on-surface" data-design-text-token="title-md">HR zóny</span>
+            <span class="font-mono text-mono-sm text-light-on-surface-variant tabular-nums" data-design-text-token="mono-sm">26:16:11 v zónách · 32 aktivit s HR</span>
+          </div>
+
+          <div class="w-full h-6 rounded overflow-hidden flex font-mono text-mono-sm tabular-nums">
+            <div class="bg-light-on-surface-variant text-light-surface-container-lowest flex items-center justify-center" style="width: 50%;" data-design-text-token="mono-sm">50 %</div>
+            <div class="bg-success text-light-on-primary flex items-center justify-center" style="width: 40%;" data-design-text-token="mono-sm">40 %</div>
+            <div class="bg-warning text-light-on-primary flex items-center justify-center" style="width: 10%;" data-design-text-token="mono-sm">10 %</div>
+          </div>
+
+          <div class="flex flex-wrap gap-x-gutter-md gap-y-gutter-xs">
+            <span class="font-body text-body-sm text-light-on-surface-variant tabular-nums" data-design-text-token="body-sm">Z1 zahřátí: 13:03:30 (50 %)</span>
+            <span class="font-body text-body-sm text-light-on-surface-variant tabular-nums" data-design-text-token="body-sm">Z2 lehká: 10:26:53 (40 %)</span>
+            <span class="font-body text-body-sm text-light-on-surface-variant tabular-nums" data-design-text-token="body-sm">Z3 aerobní: 2:38:28 (10 %)</span>
+          </div>
+        </div>
+      </article>
+    </section>
+
+    <!-- Row 3: Required Breakdowns (Rozpad podle sportu + Rozpad podle plánu) -->
+    <section class="grid grid-cols-1 lg:grid-cols-12 gap-gutter-lg items-stretch">
+      <!-- Rozpad podle sportu (Plán + GPX) -->
+      <article class="lg:col-span-6 bg-light-surface-container-lowest border border-light-outline-variant rounded-md p-gutter-lg flex flex-col gap-gutter-md">
+        <div class="flex items-center justify-between gap-gutter-sm">
+          <div>
+            <h2 class="font-headline text-headline-md text-light-on-surface" data-design-text-token="headline-md">Rozpad podle sportu</h2>
+            <p class="font-body text-body-sm text-light-on-surface-variant" data-design-text-token="body-sm">Porovnání naplánovaných tréninků a reálných GPX dat</p>
+          </div>
+        </div>
+
+        <div class="overflow-x-auto">
+          <table class="w-full text-left border-collapse">
+            <thead>
+              <tr class="border-b border-light-outline-variant text-light-on-surface-variant">
+                <th class="py-gutter-sm pr-gutter-md font-label text-label-sm" data-design-text-token="label-sm">Sport</th>
+                <th class="py-gutter-sm px-gutter-xs font-label text-label-sm text-right" data-design-text-token="label-sm">Plán (km)</th>
+                <th class="py-gutter-sm px-gutter-xs font-label text-label-sm text-right" data-design-text-token="label-sm">Splněno</th>
+                <th class="py-gutter-sm px-gutter-sm font-label text-label-sm text-right" data-design-text-token="label-sm">GPX (km)</th>
+                <th class="py-gutter-sm px-gutter-sm font-label text-label-sm text-right" data-design-text-token="label-sm">Čas GPX</th>
+                <th class="py-gutter-sm pl-gutter-sm font-label text-label-sm text-right" data-design-text-token="label-sm">Stoupání</th>
+              </tr>
+            </thead>
+            <tbody class="divide-y divide-light-outline-variant">
+              <tr>
+                <td class="py-gutter-sm pr-gutter-md font-title text-title-md text-light-on-surface" data-design-text-token="title-md">Nordic walking</td>
+                <td class="py-gutter-sm px-gutter-sm font-mono text-mono-sm text-right tabular-nums" data-design-text-token="mono-sm">6,0 km</td>
+                <td class="py-gutter-sm px-gutter-sm font-mono text-mono-sm text-success text-right tabular-nums" data-design-text-token="mono-sm">6,0 km</td>
+                <td class="py-gutter-sm px-gutter-sm font-mono text-mono-md text-gpx text-right tabular-nums" data-design-text-token="mono-md">69,0 km</td>
+                <td class="py-gutter-sm px-gutter-sm font-mono text-mono-sm text-right tabular-nums" data-design-text-token="mono-sm">13:27:10</td>
+                <td class="py-gutter-sm pl-gutter-sm font-mono text-mono-sm text-right tabular-nums" data-design-text-token="mono-sm">363 m</td>
+              </tr>
+              <tr>
+                <td class="py-gutter-sm pr-gutter-md font-title text-title-md text-light-on-surface" data-design-text-token="title-md">Chůze</td>
+                <td class="py-gutter-sm px-gutter-sm font-mono text-mono-sm text-right tabular-nums" data-design-text-token="mono-sm">92,0 km</td>
+                <td class="py-gutter-sm px-gutter-sm font-mono text-mono-sm text-success text-right tabular-nums" data-design-text-token="mono-sm">59,5 km</td>
+                <td class="py-gutter-sm px-gutter-sm font-mono text-mono-md text-gpx text-right tabular-nums" data-design-text-token="mono-md">39,3 km</td>
+                <td class="py-gutter-sm px-gutter-sm font-mono text-mono-sm text-right tabular-nums" data-design-text-token="mono-sm">11:41:19</td>
+                <td class="py-gutter-sm pl-gutter-sm font-mono text-mono-sm text-right tabular-nums" data-design-text-token="mono-sm">276 m</td>
+              </tr>
+              <tr>
+                <td class="py-gutter-sm pr-gutter-md font-title text-title-md text-light-on-surface" data-design-text-token="title-md">Běh</td>
+                <td class="py-gutter-sm px-gutter-sm font-mono text-mono-sm text-right tabular-nums" data-design-text-token="mono-sm">26,0 km</td>
+                <td class="py-gutter-sm px-gutter-sm font-mono text-mono-sm text-warning text-right tabular-nums" data-design-text-token="mono-sm">4,0 km</td>
+                <td class="py-gutter-sm px-gutter-sm font-mono text-mono-md text-light-on-surface-variant text-right tabular-nums" data-design-text-token="mono-md">–</td>
+                <td class="py-gutter-sm px-gutter-sm font-mono text-mono-sm text-light-on-surface-variant text-right tabular-nums" data-design-text-token="mono-sm">–</td>
+                <td class="py-gutter-sm pl-gutter-sm font-mono text-mono-sm text-light-on-surface-variant text-right tabular-nums" data-design-text-token="mono-sm">–</td>
+              </tr>
+              <tr>
+                <td class="py-gutter-sm pr-gutter-md font-title text-title-md text-light-on-surface" data-design-text-token="title-md">Plavání</td>
+                <td class="py-gutter-sm px-gutter-sm font-mono text-mono-sm text-right tabular-nums" data-design-text-token="mono-sm">4,0 km</td>
+                <td class="py-gutter-sm px-gutter-sm font-mono text-mono-sm text-success text-right tabular-nums" data-design-text-token="mono-sm">2,5 km</td>
+                <td class="py-gutter-sm px-gutter-sm font-mono text-mono-md text-gpx text-right tabular-nums" data-design-text-token="mono-md">2,4 km</td>
+                <td class="py-gutter-sm px-gutter-sm font-mono text-mono-sm text-right tabular-nums" data-design-text-token="mono-sm">1:25:24</td>
+                <td class="py-gutter-sm pl-gutter-sm font-mono text-mono-sm text-light-on-surface-variant text-right tabular-nums" data-design-text-token="mono-sm">–</td>
+              </tr>
+            </tbody>
+            <tfoot>
+              <tr class="border-t border-light-outline bg-light-surface-container-low">
+                <td class="py-gutter-sm pr-gutter-md font-label text-label-lg text-light-on-surface" data-design-text-token="label-lg">Celkem</td>
+                <td class="py-gutter-sm px-gutter-sm font-mono text-mono-md text-right tabular-nums" data-design-text-token="mono-md">128,0 km</td>
+                <td class="py-gutter-sm px-gutter-sm font-mono text-mono-md text-success text-right tabular-nums" data-design-text-token="mono-md">72,0 km</td>
+                <td class="py-gutter-sm px-gutter-sm font-mono text-mono-md text-gpx text-right tabular-nums" data-design-text-token="mono-md">110,6 km</td>
+                <td class="py-gutter-sm px-gutter-sm font-mono text-mono-md text-right tabular-nums" data-design-text-token="mono-md">26:33:53</td>
+                <td class="py-gutter-sm pl-gutter-sm font-mono text-mono-md text-right tabular-nums" data-design-text-token="mono-md">639 m</td>
+              </tr>
+            </tfoot>
+          </table>
+        </div>
+      </article>
+
+      <!-- Rozpad podle plánu -->
+      <article class="lg:col-span-6 bg-light-surface-container-lowest border border-light-outline-variant rounded-md p-gutter-lg flex flex-col justify-between gap-gutter-md">
+        <div class="flex items-center justify-between gap-gutter-sm">
+          <div>
+            <h2 class="font-headline text-headline-md text-light-on-surface" data-design-text-token="headline-md">Rozpad podle plánu</h2>
+            <p class="font-body text-body-sm text-light-on-surface-variant" data-design-text-token="body-sm">Plnění jednotlivých tréninkových plánů v období</p>
+          </div>
+          <span class="inline-flex items-center px-gutter-sm py-gutter-xs rounded-full bg-light-surface-container-low text-light-on-surface-variant font-mono text-mono-sm tabular-nums" data-design-text-token="mono-sm">1 aktivní plán</span>
+        </div>
+
+        <!-- Grouped Bar Visual -->
+        <div class="bg-light-surface-container-low rounded p-gutter-md flex flex-col gap-gutter-md">
+          <div class="flex items-center justify-between">
+            <span class="font-title text-title-md text-light-on-surface" data-design-text-token="title-md">prosinec</span>
+            <span class="font-mono text-mono-sm text-warning tabular-nums" data-design-text-token="mono-sm">53 % úspěšnost</span>
+          </div>
+
+          <div class="flex flex-col gap-gutter-sm">
+            <div class="flex items-center gap-gutter-md">
+              <span class="w-28 font-body text-body-sm text-light-on-surface-variant" data-design-text-token="body-sm">Naplánováno</span>
+              <div class="flex-1 h-5 rounded bg-light-surface-container overflow-hidden">
+                <div class="h-full bg-light-primary rounded" style="width: 100%;"></div>
+              </div>
+              <span class="w-20 text-right font-mono text-mono-sm tabular-nums" data-design-text-token="mono-sm">128 km</span>
+            </div>
+            <div class="flex items-center gap-gutter-md">
+              <span class="w-28 font-body text-body-sm text-light-on-surface-variant" data-design-text-token="body-sm">Odtrénováno</span>
+              <div class="flex-1 h-5 rounded bg-light-surface-container overflow-hidden">
+                <div class="h-full bg-success rounded" style="width: 56%;"></div>
+              </div>
+              <span class="w-20 text-right font-mono text-mono-sm tabular-nums" data-design-text-token="mono-sm">72 km</span>
+            </div>
+            <div class="flex items-center gap-gutter-md">
+              <span class="w-28 font-body text-body-sm text-light-on-surface-variant" data-design-text-token="body-sm">GPX celkem</span>
+              <div class="flex-1 h-5 rounded bg-light-surface-container overflow-hidden">
+                <div class="h-full bg-gpx rounded" style="width: 86%;"></div>
+              </div>
+              <span class="w-20 text-right font-mono text-mono-sm tabular-nums" data-design-text-token="mono-sm">110,6 km</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- Summary Table -->
+        <div class="overflow-x-auto">
+          <table class="w-full text-left border-collapse">
+            <thead>
+              <tr class="border-b border-light-outline-variant text-light-on-surface-variant">
+                <th class="py-gutter-sm pr-gutter-md font-label text-label-sm" data-design-text-token="label-sm">Plán</th>
+                <th class="py-gutter-sm px-gutter-sm font-label text-label-sm text-right" data-design-text-token="label-sm">Naplánováno</th>
+                <th class="py-gutter-sm px-gutter-sm font-label text-label-sm text-right" data-design-text-token="label-sm">Odtrénováno</th>
+                <th class="py-gutter-sm px-gutter-sm font-label text-label-sm text-right" data-design-text-token="label-sm">Zbývá</th>
+                <th class="py-gutter-sm pl-gutter-sm font-label text-label-sm text-right" data-design-text-token="label-sm">Úspěšnost</th>
+              </tr>
+            </thead>
+            <tbody class="divide-y divide-light-outline-variant">
+              <tr>
+                <td class="py-gutter-sm pr-gutter-md font-title text-title-md text-light-on-surface" data-design-text-token="title-md">prosinec</td>
+                <td class="py-gutter-sm px-gutter-sm text-right font-mono text-mono-sm tabular-nums" data-design-text-token="mono-sm">128 km · 59 tr.</td>
+                <td class="py-gutter-sm px-gutter-sm text-right font-mono text-mono-sm tabular-nums" data-design-text-token="mono-sm">72 km · 26 tr.</td>
+                <td class="py-gutter-sm px-gutter-sm text-right font-mono text-mono-sm tabular-nums" data-design-text-token="mono-sm">56 km · 33 tr.</td>
+                <td class="py-gutter-sm pl-gutter-sm text-right font-mono text-mono-md text-warning tabular-nums" data-design-text-token="mono-md">53 %</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </article>
+    </section>
+
+    <!-- Row 4: Full-width Celková mapa všech tras -->
+    <section class="bg-light-surface-container-lowest border border-light-outline-variant rounded-md p-gutter-lg flex flex-col gap-gutter-md">
+      <div class="flex flex-wrap items-center justify-between gap-gutter-md">
+        <div>
+          <h2 class="font-headline text-headline-md text-light-on-surface" data-design-text-token="headline-md">Celková mapa všech tras (GPX)</h2>
+          <p class="font-body text-body-sm text-light-on-surface-variant tabular-nums" data-design-text-token="body-sm">Praha · 32 vykreslených GPX aktivit · 110,6 km celkem</p>
+        </div>
+
+        <div class="flex flex-wrap items-center gap-gutter-xs" role="group" aria-label="Filtr tras na mapě">
+          <button type="button" data-map-filter="all" class="map-filter-btn px-gutter-md py-gutter-xs rounded-full bg-light-primary text-light-on-primary font-label text-label-sm" data-design-text-token="label-sm">Všechny (32)</button>
+          <button type="button" data-map-filter="nordic" class="map-filter-btn px-gutter-md py-gutter-xs rounded-full bg-light-surface-container-low text-light-on-surface-variant hover:bg-light-surface-container font-label text-label-sm" data-design-text-token="label-sm">Nordic walking (8)</button>
+          <button type="button" data-map-filter="chuze" class="map-filter-btn px-gutter-md py-gutter-xs rounded-full bg-light-surface-container-low text-light-on-surface-variant hover:bg-light-surface-container font-label text-label-sm" data-design-text-token="label-sm">Chůze (22)</button>
+          <button type="button" data-map-filter="plavani" class="map-filter-btn px-gutter-md py-gutter-xs rounded-full bg-light-surface-container-low text-light-on-surface-variant hover:bg-light-surface-container font-label text-label-sm" data-design-text-token="label-sm">Plavání (2)</button>
+        </div>
+      </div>
+
+      <div class="relative w-full h-80 rounded border border-light-outline-variant bg-light-surface-container-low overflow-hidden">
+        <!-- Map Zoom Controls -->
+        <div class="absolute top-3 left-3 z-10 flex flex-col rounded border border-light-outline-variant bg-light-surface-container-lowest overflow-hidden">
+          <button type="button" id="map-zoom-in" class="w-8 h-8 flex items-center justify-center text-light-on-surface hover:bg-light-surface-container-low border-b border-light-outline-variant font-label text-label-lg" aria-label="Přiblížit mapu">+</button>
+          <button type="button" id="map-zoom-out" class="w-8 h-8 flex items-center justify-center text-light-on-surface hover:bg-light-surface-container-low font-label text-label-lg" aria-label="Oddálit mapu">−</button>
+        </div>
+
+        <!-- Stylized Prague Vltava Map + Multi-Route GPX Polylines -->
+        <svg id="all-routes-map" viewBox="0 0 1200 320" class="w-full h-full transition-transform duration-state-change">
+          <!-- Background terrain & parks -->
+          <rect width="1200" height="320" fill="#F1F5F9"></rect>
+          <path d="M 140 0 L 380 0 L 330 320 L 90 320 Z" fill="#E2E8F0" fill-opacity="0.45"></path>
+          <ellipse cx="520" cy="80" rx="110" ry="45" fill="#DCFCE7" fill-opacity="0.7"></ellipse>
+          <ellipse cx="640" cy="245" rx="140" ry="55" fill="#DCFCE7" fill-opacity="0.65"></ellipse>
+          <ellipse cx="470" cy="215" rx="70" ry="38" fill="#DCFCE7" fill-opacity="0.65"></ellipse>
+
+          <!-- Vltava river -->
+          <path d="M 550 320 C 565 260, 585 215, 565 160 C 548 112, 578 70, 625 42 C 670 15, 695 10, 730 0" fill="none" stroke="#BFDBFE" stroke-width="24" stroke-linecap="round"></path>
+
+          <!-- Road grid -->
+          <line x1="0" y1="145" x2="1200" y2="145" stroke="#CBD5E1" stroke-width="1.5" stroke-dasharray="6 4"></line>
+          <line x1="420" y1="0" x2="465" y2="320" stroke="#CBD5E1" stroke-width="1.5" stroke-dasharray="6 4"></line>
+          <line x1="760" y1="0" x2="720" y2="320" stroke="#CBD5E1" stroke-width="1.5" stroke-dasharray="6 4"></line>
+
+          <!-- City labels -->
+          <text x="580" y="138" fill="#475569" font-size="12" font-weight="600" font-family="Instrument Sans">Praha</text>
+          <text x="595" y="192" fill="#64748B" font-size="11" font-family="Instrument Sans">Vyšehrad</text>
+          <text x="572" y="232" fill="#64748B" font-size="11" font-family="Instrument Sans">Podolí</text>
+          <text x="615" y="278" fill="#64748B" font-size="11" font-family="Instrument Sans">Braník · Krč</text>
+          <text x="530" y="68" fill="#64748B" font-size="11" font-family="Instrument Sans">Bubeneč</text>
+
+          <!-- Route group: Nordic walking (blue) -->
+          <g class="route-group" data-sport="nordic">
+            <polyline points="562,218 595,245 638,262 668,244 645,205 612,188 575,204 562,218" fill="none" stroke="#0047C1" stroke-width="2.5" stroke-linejoin="round" opacity="0.88"></polyline>
+            <polyline points="572,226 604,268 655,282 695,260 662,222 618,215 572,226" fill="none" stroke="#0047C1" stroke-width="2.2" stroke-linejoin="round" opacity="0.75"></polyline>
+            <polyline points="545,155 578,125 605,95 628,68 592,58 552,88 545,155" fill="none" stroke="#0047C1" stroke-width="2.2" stroke-linejoin="round" opacity="0.75"></polyline>
+          </g>
+
+          <!-- Route group: Chůze (teal GPX) -->
+          <g class="route-group" data-sport="chuze">
+            <polyline points="558,195 588,212 618,225 602,248 568,236 558,195" fill="none" stroke="#0F766E" stroke-width="2.5" stroke-linejoin="round" opacity="0.9"></polyline>
+            <polyline points="592,162 632,175 654,198 625,212 588,188 592,162" fill="none" stroke="#0F766E" stroke-width="2.2" stroke-linejoin="round" opacity="0.8"></polyline>
+            <polyline points="538,142 565,158 575,182 548,176 538,142" fill="none" stroke="#0F766E" stroke-width="2" stroke-linejoin="round" opacity="0.8"></polyline>
+          </g>
+
+          <!-- Route group: Plavání (warning/amber marker) -->
+          <g class="route-group" data-sport="plavani">
+            <circle cx="576" cy="222" r="6" fill="#B45309" stroke="#FFFFFF" stroke-width="2"></circle>
+            <circle cx="584" cy="228" r="5" fill="#B45309" stroke="#FFFFFF" stroke-width="2"></circle>
+          </g>
+        </svg>
+
+        <!-- Map Legend Overlay -->
+        <div class="absolute bottom-3 right-3 px-gutter-md py-gutter-xs rounded bg-light-surface-container-lowest border border-light-outline-variant flex items-center gap-gutter-md">
+          <span class="inline-flex items-center gap-gutter-xs font-body text-body-sm text-light-on-surface" data-design-text-token="body-sm">
+            <span class="w-2.5 h-2.5 rounded-full bg-light-primary inline-block"></span>
+            Nordic walking
+          </span>
+          <span class="inline-flex items-center gap-gutter-xs font-body text-body-sm text-light-on-surface" data-design-text-token="body-sm">
+            <span class="w-2.5 h-2.5 rounded-full bg-gpx inline-block"></span>
+            Chůze
+          </span>
+          <span class="inline-flex items-center gap-gutter-xs font-body text-body-sm text-light-on-surface" data-design-text-token="body-sm">
+            <span class="w-2.5 h-2.5 rounded-full bg-warning inline-block"></span>
+            Plavání
+          </span>
+        </div>
+      </div>
+    </section>
+
+  </main>
+
+  <script>
+    (function () {
+      const metricConfigs = {
+        distance: {
+          plan: '128 km', gpx: '110,6 km', done: '72 km',
+          yMax: '150', yMid2: '100', yMid1: '50',
+          linePlan: '44,190 120,178 200,155 280,136 360,115 440,95 520,76 600,60 660,46',
+          areaPlan: '44,195 44,190 120,178 200,155 280,136 360,115 440,95 520,76 600,60 660,46 660,195',
+          lineGpx: '44,195 120,195 200,164 280,142 360,118 440,92 520,66 545,66',
+          lineDone: '44,195 120,195 200,175 280,162 360,148 440,135 520,122 575,112 660,112',
+          areaDone: '44,195 120,195 200,175 280,162 360,148 440,135 520,122 575,112 660,112 660,195'
+        },
+        time: {
+          plan: '23 h', gpx: '26,6 h', done: '11,5 h',
+          yMax: '30 h', yMid2: '20 h', yMid1: '10 h',
+          linePlan: '44,190 120,180 200,162 280,145 360,126 440,108 520,90 600,72 660,58',
+          areaPlan: '44,195 44,190 120,180 200,162 280,145 360,126 440,108 520,90 600,72 660,58 660,195',
+          lineGpx: '44,195 120,195 200,152 280,122 360,95 440,68 520,42 545,42',
+          lineDone: '44,195 120,195 200,180 280,168 360,155 440,144 520,132 575,126 660,126',
+          areaDone: '44,195 120,195 200,180 280,168 360,155 440,144 520,132 575,126 660,126 660,195'
+        },
+        workouts: {
+          plan: '59 tréninků', gpx: '32 aktivit', done: '26 tréninků',
+          yMax: '60', yMid2: '40', yMid1: '20',
+          linePlan: '44,188 120,174 200,152 280,130 360,106 440,84 520,62 600,42 660,24',
+          areaPlan: '44,195 44,188 120,174 200,152 280,130 360,106 440,84 520,62 600,42 660,24 660,195',
+          lineGpx: '44,195 120,195 200,172 280,152 360,132 440,115 520,98 545,98',
+          lineDone: '44,195 120,195 200,178 280,165 360,152 440,138 520,124 575,115 660,115',
+          areaDone: '44,195 120,195 200,178 280,165 360,152 440,138 520,124 575,115 660,115 660,195'
+        }
+      };
+
+      document.querySelectorAll('.metric-tab').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          document.querySelectorAll('.metric-tab').forEach((b) => {
+            b.className = 'metric-tab px-gutter-md py-gutter-xs rounded text-light-on-surface-variant hover:text-light-on-surface font-label text-label-sm';
+          });
+          btn.className = 'metric-tab px-gutter-md py-gutter-xs rounded bg-light-on-surface text-light-surface-container-lowest font-label text-label-sm';
+
+          const cfg = metricConfigs[btn.dataset.metric];
+          document.getElementById('legend-plan').textContent = cfg.plan;
+          document.getElementById('legend-gpx').textContent = cfg.gpx;
+          document.getElementById('legend-done').textContent = cfg.done;
+          document.getElementById('y-max').textContent = cfg.yMax;
+          document.getElementById('y-mid2').textContent = cfg.yMid2;
+          document.getElementById('y-mid1').textContent = cfg.yMid1;
+          document.getElementById('line-plan').setAttribute('points', cfg.linePlan);
+          document.getElementById('area-plan').setAttribute('points', cfg.areaPlan);
+          document.getElementById('line-gpx').setAttribute('points', cfg.lineGpx);
+          document.getElementById('line-done').setAttribute('points', cfg.lineDone);
+          document.getElementById('area-done').setAttribute('points', cfg.areaDone);
+        });
+      });
+
+      document.querySelectorAll('.map-filter-btn').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          document.querySelectorAll('.map-filter-btn').forEach((b) => {
+            b.className = 'map-filter-btn px-gutter-md py-gutter-xs rounded-full bg-light-surface-container-low text-light-on-surface-variant hover:bg-light-surface-container font-label text-label-sm';
+          });
+          btn.className = 'map-filter-btn px-gutter-md py-gutter-xs rounded-full bg-light-primary text-light-on-primary font-label text-label-sm';
+          const filter = btn.dataset.mapFilter;
+          document.querySelectorAll('.route-group').forEach((g) => {
+            g.style.display = (filter === 'all' || g.dataset.sport === filter) ? 'inline' : 'none';
+          });
+        });
+      });
+
+      let zoom = 1;
+      const mapSvg = document.getElementById('all-routes-map');
+      document.getElementById('map-zoom-in').addEventListener('click', () => {
+        zoom = Math.min(1.6, +(zoom + 0.15).toFixed(2));
+        mapSvg.style.transform = `scale(${zoom})`;
+      });
+      document.getElementById('map-zoom-out').addEventListener('click', () => {
+        zoom = Math.max(1, +(zoom - 0.15).toFixed(2));
+        mapSvg.style.transform = `scale(${zoom})`;
+      });
+    })();
+  </script>
+
+
+</body></html>
