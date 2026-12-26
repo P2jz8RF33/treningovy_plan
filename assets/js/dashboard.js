@@ -1178,10 +1178,11 @@ const Dashboard = {
     },
 
     /**
-     * Spodní řádek buňky: GPX štítky (vzdálenost / čas + „+N GPX“), nebo
-     * textový stav dne („Ručně splněno“, „Naplánováno“, „Budoucí“). Prázdný
-     * řádek se nevrací vůbec (žádná zbytečná čárkovaná linka); den bez GPX
-     * žádný text nemá – barva buňky stav ukazuje sama.
+     * Spodní řádek buňky: GPX štítky (součet vzdálenosti / času za den +
+     * počet aktivit „2× GPX“), nebo textový stav dne („Ručně splněno“,
+     * „Naplánováno“, „Budoucí“). Prázdný řádek se nevrací vůbec (žádná
+     * zbytečná čárkovaná linka); den bez GPX žádný text nemá – barva buňky
+     * stav ukazuje sama.
      *
      * @returns {HTMLElement|null}
      */
@@ -1196,12 +1197,19 @@ const Dashboard = {
             chip.textContent = totals.meters > 0
                 ? Ui.fmtDistance(totals.meters)
                 : (totals.seconds > 0 ? Ui.fmtTime(totals.seconds) : 'GPX');
+            chip.title = gpxList.length > 1
+                ? 'Celkem za den (' + gpxList.length + ' ' + this.countWord(gpxList.length, ['aktivita', 'aktivity', 'aktivit']) + ')'
+                : 'GPX aktivita';
             foot.appendChild(chip);
 
+            // štítek nese součet všech aktivit dne, takže číslo = kolik aktivit
+            // se do součtu počítá (2 aktivity -> „2× GPX“, ne „+1 GPX“)
             if (gpxList.length > 1) {
                 const more = document.createElement('span');
                 more.className = 'dash-chip-more';
-                more.textContent = '+' + (gpxList.length - 1) + ' GPX';
+                more.textContent = gpxList.length + '× GPX';
+                more.title = gpxList.length + ' '
+                    + this.countWord(gpxList.length, ['aktivita', 'aktivity', 'aktivit']) + ' v tento den';
                 foot.appendChild(more);
             }
 
