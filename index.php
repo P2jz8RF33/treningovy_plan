@@ -275,7 +275,6 @@ $hrZoneLabel = static function (array $band, int $index): string {
                         <h2 id="dashDayTitle">–</h2>
                         <span class="dash-badge dash-badge-neutral" id="dashDayBadge"></span>
                     </div>
-                    <span class="dash-total" id="dashDayTotal"></span>
                 </div>
 
                 <div class="dash-section">
@@ -293,7 +292,7 @@ $hrZoneLabel = static function (array $band, int $index): string {
 
                 <div class="dash-section">
                     <div class="dash-section-head">
-                        <span class="dash-count" id="dashGpxCount">0 aktivit</span>
+                        <span class="dash-section-title" id="dashGpxCount">0 aktivit</span>
                     </div>
                     <div id="dashGpxList" class="dash-gpx-list"></div>
                 </div>
@@ -338,39 +337,24 @@ $hrZoneLabel = static function (array $band, int $index): string {
 
             <!-- buňky měsíce kreslí Dashboard.renderGrid() v dashboard.js -->
             <div id="dashGrid" class="dash-grid"></div>
-
-            <div class="dash-cal-foot">
-                <span class="dash-total" id="dashMonthSummary"></span>
-                <span class="dash-links">
-                    <a class="dash-link" href="#/gpx_data">
-                        GPX data <i class="bi bi-arrow-right" aria-hidden="true"></i>
-                    </a>
-                    <a class="dash-link" href="#/gpx_stats">
-                        Statistiky GPX <i class="bi bi-arrow-right" aria-hidden="true"></i>
-                    </a>
-                    <a class="dash-link" href="#/stats">
-                        Statistiky plánů <i class="bi bi-arrow-right" aria-hidden="true"></i>
-                    </a>
-                </span>
-            </div>
         </section>
 
         <!--
-            Statistiky: Plán vs. GPX – sekce pod kalendářem (návrh _Design/graf.html).
-            Markup drží index.php, plní ho DashStats v assets/js/dashboard.js
-            (data počítá GET /api/dashboard_stats.php):
-              - filtry plánu a sportu + rozsah období,
+            Statistiky pod kalendářem (návrh _Design/graf.html) – plní DashStats
+            v assets/js/dashboard.js, data počítá GET /api/dashboard_stats.php:
+              - nadpis = rozsah období („1. 12. – 31. 12.“) + řádka
+                „k 27. 12. · 34 aktivit · 15 aktivních dnů“, filtry plánu a sportu,
               - 4 KPI karty (vzdálenost GPX vs. plán, úspěšnost plánu, čas a
                 aktivity GPX, tepy/stoupání/energie),
-              - kumulativní progres (Vzdálenost / Čas / Tréninky) + podíl sportů
-                (donut) a HR zóny,
-              - rozpad podle sportu a rozpad podle plánu,
-              - celková mapa všech tras (GPX) s filtrem podle sportu.
+              - progres (Vzdálenost / Čas / Tréninky) + podíl sportů (donut)
+                a HR zóny,
+              - porovnání sportů (plán vs. GPX) a plnění plánů,
+              - mapa všech tras (GPX) s filtrem podle sportu.
         -->
         <section class="dash-stats" id="dashStats" aria-labelledby="dashStatsTitle">
             <div class="dash-stats-head">
                 <div class="dash-stats-title-wrap">
-                    <h2 id="dashStatsTitle">Statistiky: Plán vs. GPX</h2>
+                    <h2 id="dashStatsTitle">–</h2>
                     <p class="dash-stats-scope" id="dashStatsScope"></p>
                 </div>
                 <div class="dash-stats-filters">
@@ -394,10 +378,7 @@ $hrZoneLabel = static function (array $band, int $index): string {
             <div class="dash-stats-row">
                 <article class="dash-stats-card dash-stats-progress-card">
                     <div class="dash-stats-card-head">
-                        <div>
-                            <h3>Kumulativní progres v čase</h3>
-                            <p class="dash-stats-sub">Naplánováno vs. odtrénováno v plánu vs. reálná GPX data</p>
-                        </div>
+                        <h3>Naplánováno vs. odtrénováno v plánu vs. reálná GPX data</h3>
                         <div class="dash-stats-tabs" role="tablist" id="dashStatsMetricTabs" aria-label="Metrika grafu">
                             <button type="button" data-metric="distance" class="is-active" role="tab"
                                     aria-selected="true">Vzdálenost</button>
@@ -427,8 +408,7 @@ $hrZoneLabel = static function (array $band, int $index): string {
 
                     <div class="dash-stats-hr">
                         <div class="dash-stats-card-head">
-                            <h3>HR zóny</h3>
-                            <span class="dash-stats-mono" id="dashStatsHrMeta"></span>
+                            <h3 id="dashStatsHrTitle">HR zóny</h3>
                         </div>
                         <div id="dashStatsHr"></div>
                         <p class="dash-stats-placeholder d-none" id="dashStatsHrEmpty">
@@ -442,20 +422,14 @@ $hrZoneLabel = static function (array $band, int $index): string {
             <div class="dash-stats-row">
                 <article class="dash-stats-card">
                     <div class="dash-stats-card-head">
-                        <div>
-                            <h3>Rozpad podle sportu</h3>
-                            <p class="dash-stats-sub">Porovnání naplánovaných tréninků a reálných GPX dat</p>
-                        </div>
+                        <h3>Porovnání naplánovaných tréninků a reálných GPX dat</h3>
                     </div>
                     <div class="dash-stats-table-wrap" id="dashStatsSportTable"></div>
                 </article>
 
                 <article class="dash-stats-card">
                     <div class="dash-stats-card-head">
-                        <div>
-                            <h3>Rozpad podle plánu</h3>
-                            <p class="dash-stats-sub">Plnění jednotlivých tréninkových plánů v období</p>
-                        </div>
+                        <h3>Plnění jednotlivých tréninkových plánů v období</h3>
                         <span class="dash-stats-pill" id="dashStatsPlanCount"></span>
                     </div>
                     <div class="dash-stats-plan-bars" id="dashStatsPlanBars"></div>
@@ -466,10 +440,7 @@ $hrZoneLabel = static function (array $band, int $index): string {
             <!-- celková mapa všech tras (GPX) -->
             <article class="dash-stats-card dash-stats-map-card">
                 <div class="dash-stats-card-head">
-                    <div>
-                        <h3>Celková mapa všech tras (GPX)</h3>
-                        <p class="dash-stats-sub" id="dashStatsMapSub"></p>
-                    </div>
+                    <h3 id="dashStatsMapSub"></h3>
                     <div class="dash-stats-map-chips" id="dashStatsMapChips"
                          role="group" aria-label="Filtr tras na mapě"></div>
                 </div>

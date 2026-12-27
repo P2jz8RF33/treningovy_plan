@@ -88,7 +88,6 @@ const Dashboard = {
             inspector: document.getElementById('dashInspector'),
             dayTitle: document.getElementById('dashDayTitle'),
             dayBadge: document.getElementById('dashDayBadge'),
-            dayTotal: document.getElementById('dashDayTotal'),
             planHeading: document.getElementById('dashPlanHeading'),
             editDay: document.getElementById('dashEditDayBtn'),
             planList: document.getElementById('dashPlanList'),
@@ -106,8 +105,7 @@ const Dashboard = {
             prev: document.getElementById('dashPrevMonth'),
             next: document.getElementById('dashNextMonth'),
             today: document.getElementById('dashToday'),
-            grid: document.getElementById('dashGrid'),
-            monthSummary: document.getElementById('dashMonthSummary')
+            grid: document.getElementById('dashGrid')
         };
 
         const now = new Date();
@@ -508,6 +506,58 @@ const Dashboard = {
         return (n >= 2 && n <= 4) ? forms[1] : forms[2];
     },
 
+    /**
+     * Čas pro dashboard: hodiny:minuty, sekundy zaokrouhlené na minuty
+     * („2:32:38“ -> „2:33“, „28:48:49“ -> „28:49“). Pod hodinu zůstává
+     * „minuty:sekundy“ („13:34“), prázdné/neplatné -> ''.
+     */
+    fmtClock(seconds) {
+        const total = Number(seconds);
+
+        if (!isFinite(total) || total <= 0) {
+            return '';
+        }
+
+        if (total < 3600) {
+            return Ui.fmtTime(total);
+        }
+
+        const minutes = Math.round(total / 60);
+        const pad = (n) => String(n).padStart(2, '0');
+
+        return Math.floor(minutes / 60) + ':' + pad(minutes % 60);
+    },
+
+    /**
+     * Datum pro dashboard: v aktuálním roce bez roku („26. 12.“), jinak
+     * s rokem („26. 12. 2027“). Bere ISO řetězec i Date.
+     */
+    fmtDay(value) {
+        let year = 0;
+        let month = 0;
+        let day = 0;
+
+        if (value instanceof Date) {
+            year = value.getFullYear();
+            month = value.getMonth() + 1;
+            day = value.getDate();
+        } else {
+            const match = String(value || '').match(/^(\d{4})-(\d{2})-(\d{2})/);
+
+            if (!match) {
+                return Ui.fmtDate(value);
+            }
+
+            year = Number(match[1]);
+            month = Number(match[2]);
+            day = Number(match[3]);
+        }
+
+        return (year === new Date().getFullYear())
+            ? day + '. ' + month + '.'
+            : day + '. ' + month + '. ' + year;
+    },
+
     /* ---------------- vykreslování: lišta ---------------- */
 
     /** Vybraný plán v liště + položky dropdownu (stejný zdroj jako App.renderPlans). */
@@ -528,7 +578,7 @@ const Dashboard = {
 
         if (els.planBtn) {
             els.planBtn.title = hasPlan
-                ? Ui.fmtDate(current.date_from) + ' – ' + Ui.fmtDate(current.date_to)
+                ? this.fmtDay(current.date_from) + ' – ' + this.fmtDay(current.date_to)
                 : 'Zatím žádný plán';
         }
 
@@ -575,7 +625,7 @@ const Dashboard = {
             btn.setAttribute('aria-current', 'true');
         }
 
-        btn.title = Ui.fmtDate(plan.date_from) + ' – ' + Ui.fmtDate(plan.date_to);
+        btn.title = this.fmtDay(plan.date_from) + ' – ' + this.fmtDay(plan.date_to);
 
         li.appendChild(btn);
 
@@ -600,7 +650,7 @@ const Dashboard = {
             }
 
             if (gpx.seconds > 0) {
-                parts.push(Ui.fmtTime(gpx.seconds));
+                parts.push(this.fmtClock(gpx.seconds));
             }
 
             els.gpxChip.textContent = parts.join(' · ');
@@ -615,11 +665,14 @@ const Dashboard = {
         }
     },
 
-    /** Souhrn pod mřížkou: „Prosinec 2026: 32 aktivit · 110,6 km · 26:33:53“. */
+    /**
+     * Nadpis kalendáře = měsíc + souhrn GPX za měsíc:
+     * „Prosinec 2026: 34 aktivit · 117,7 km · 29:07“ (bez GPX jen „Prosinec 2026“).
+     */
     renderMonthSummary() {
         const els = this.els;
 
-        if (!els || !els.monthSummary) {
+        if (!els || !els.monthTitle) {
             return;
         }
 
@@ -627,21 +680,21 @@ const Dashboard = {
         const title = Ui.MONTH_NAMES[this.state.month] + ' ' + this.state.year;
 
         if (!gpx.count) {
-            els.monthSummary.textContent = title + ': žádné GPX aktivity';
+            els.monthTitle.textContent = title;
             return;
         }
 
-        const parts = [title + ': ' + gpx.count + ' ' + this.countWord(gpx.count, ['aktivita', 'aktivity', 'aktivit'])];
+        const parts = [gpx.count + ' ' + this.countWord(gpx.count, ['aktivita', 'aktivity', 'aktivit'])];
 
         if (gpx.meters > 0) {
             parts.push(Ui.fmtDistance(gpx.meters));
         }
 
         if (gpx.seconds > 0) {
-            parts.push(Ui.fmtTime(gpx.seconds));
+            parts.push(this.fmtClock(gpx.seconds));
         }
 
-        els.monthSummary.textContent = parts.join(' · ');
+        els.monthTitle.textContent = title + ': ' + parts.join(' · ');
     },
 
     /* ---------------- vykreslování: inspektor dne ---------------- */
@@ -666,9 +719,9 @@ const Dashboard = {
         const inRange = this.inPlanRange(iso);
         const date = this.parseIso(iso);
 
-        // hlavička: „Pondělí 14. 12. 2026“ + stavový štítek
+        // hlavička: „Pondělí 14. 12.“ + stavový štítek
         if (els.dayTitle) {
-            els.dayTitle.textContent = (date ? this.DAY_NAMES[Ui.weekdayIndex(date)] + ' ' : '') + Ui.fmtDate(iso);
+            els.dayTitle.textContent = (date ? this.DAY_NAMES[Ui.weekdayIndex(date)] + ' ' : '') + this.fmtDay(iso);
         }
 
         const badge = this.dayBadge(iso, trainings, gpxList);
@@ -687,31 +740,6 @@ const Dashboard = {
             const text = document.createElement('span');
             text.textContent = badge.text;
             els.dayBadge.appendChild(text);
-        }
-
-        // součet GPX za den: „Celkem GPX: 2:14:52 · 10,6 km“
-        const totals = this.dayGpxTotals(gpxList);
-
-        if (els.dayTotal) {
-            const parts = [];
-
-            if (totals.seconds > 0) {
-                parts.push(Ui.fmtTime(totals.seconds));
-            }
-
-            if (totals.meters > 0) {
-                parts.push(Ui.fmtDistance(totals.meters));
-            }
-
-            if (!totals.count) {
-                // den bez GPX: součet se vůbec nezobrazuje (uživatel pozná, že nic není)
-                els.dayTotal.textContent = '';
-            } else if (parts.length) {
-                els.dayTotal.textContent = 'Celkem GPX: ' + parts.join(' · ');
-            } else {
-                els.dayTotal.textContent = 'Celkem GPX: ' + totals.count + ' '
-                    + this.countWord(totals.count, ['aktivita', 'aktivity', 'aktivit']);
-            }
         }
 
         // tréninky plánu
@@ -739,7 +767,7 @@ const Dashboard = {
             noteText = 'Zatím žádný plán – vytvoř ho v „Tréninkové plány → Akce → Nový plán“.';
         } else if (!inRange) {
             noteText = 'Den je mimo rozsah plánu „' + plan.name + '“ ('
-                + Ui.fmtDate(plan.date_from) + ' – ' + Ui.fmtDate(plan.date_to) + ').';
+                + this.fmtDay(plan.date_from) + ' – ' + this.fmtDay(plan.date_to) + ').';
         } else if (!trainings.length) {
             emptyText = 'Žádný trénink – přidej ho tlačítkem „Upravit den“.';
         }
@@ -867,13 +895,13 @@ const Dashboard = {
         }
 
         if (data.time_s) {
-            parts.push(Ui.fmtTime(data.time_s));
+            parts.push(this.fmtClock(data.time_s));
         }
 
         return parts.filter((part) => !!part).join(', ');
     },
 
-    /** Řádek GPX aktivity v inspektoru (ikona, název + start, údaje, „Detail →“). */
+    /** Řádek GPX aktivity v inspektoru (ikona, název + start, údaje) – klikatelný celý. */
     buildGpxRow(activity) {
         const row = document.createElement('div');
         row.className = 'dash-gpx-row';
@@ -911,11 +939,8 @@ const Dashboard = {
 
         main.append(title, meta);
 
-        const link = document.createElement('span');
-        link.className = 'dash-gpx-link';
-        link.textContent = 'Detail →';
-
-        row.append(iconWrap, main, link);
+        // celý řádek je klikatelný – žádné tlačítko „Detail“
+        row.append(iconWrap, main);
 
         const open = (e) => {
             if (e) {
@@ -948,7 +973,7 @@ const Dashboard = {
 
         const parts = [];
         const distance = Ui.fmtDistance(activity.distance_m);
-        const duration = Ui.fmtTime(activity.duration_s);
+        const duration = this.fmtClock(activity.duration_s);
 
         if (distance) {
             parts.push(distance);
@@ -1096,7 +1121,7 @@ const Dashboard = {
         cell.setAttribute('data-date', iso);
         cell.setAttribute('data-state', state);
         cell.disabled = other;
-        cell.title = Ui.fmtDate(iso) + (isToday ? ' (dnes)' : '');
+        cell.title = this.fmtDay(iso) + (isToday ? ' (dnes)' : '');
 
         if (other) {
             cell.classList.add('is-other-month');
@@ -1207,7 +1232,7 @@ const Dashboard = {
             chip.className = 'dash-chip-gpx';
             chip.textContent = totals.meters > 0
                 ? Ui.fmtDistance(totals.meters)
-                : (totals.seconds > 0 ? Ui.fmtTime(totals.seconds) : 'GPX');
+                : (totals.seconds > 0 ? this.fmtClock(totals.seconds) : 'GPX');
             chip.title = gpxList.length > 1
                 ? 'Celkem za den (' + gpxList.length + ' ' + this.countWord(gpxList.length, ['aktivita', 'aktivity', 'aktivit']) + ')'
                 : 'GPX aktivita';
@@ -1478,7 +1503,7 @@ const Dashboard = {
             }
 
             if (totals.seconds > 0) {
-                parts.push(Ui.fmtTime(totals.seconds));
+                parts.push(this.fmtClock(totals.seconds));
             }
 
             els.mapMeta.textContent = parts.join(' · ');
@@ -1606,6 +1631,7 @@ const DashStats = {
         }
 
         this.els = {
+            title: document.getElementById('dashStatsTitle'),
             scope: document.getElementById('dashStatsScope'),
             planSelect: document.getElementById('dashStatsPlan'),
             sportSelect: document.getElementById('dashStatsSport'),
@@ -1618,7 +1644,7 @@ const DashStats = {
             sportChart: document.getElementById('dashStatsSportChart'),
             sportLegend: document.getElementById('dashStatsSportLegend'),
             sportEmpty: document.getElementById('dashStatsSportEmpty'),
-            hrMeta: document.getElementById('dashStatsHrMeta'),
+            hrTitle: document.getElementById('dashStatsHrTitle'),
             hr: document.getElementById('dashStatsHr'),
             hrEmpty: document.getElementById('dashStatsHrEmpty'),
             planCount: document.getElementById('dashStatsPlanCount'),
@@ -1850,11 +1876,16 @@ const DashStats = {
         return value > 0 ? Math.round(value).toLocaleString('cs-CZ') + ' m' : '–';
     },
 
-    /** Čas: „26:33:53“, 0 → „–“. */
+    /** Čas: hodiny:minuty se zaokrouhlenými sekundami („26:34“), 0 → „–“. */
     fmtTime(seconds) {
         const value = Number(seconds) || 0;
 
-        return value > 0 ? Ui.fmtTime(value) : '–';
+        return value > 0 ? Dashboard.fmtClock(value) : '–';
+    },
+
+    /** Datum bez roku v aktuálním roce („26. 12.“), jinak s rokem. */
+    fmtDay(value) {
+        return Dashboard.fmtDay(value);
     },
 
     /** Celé číslo s oddělovačem tisíců: „8 469“. */
@@ -1943,37 +1974,45 @@ const DashStats = {
         }
     },
 
-    /** Řádek s rozsahem období: „Plán: … (úspěšnost k …) · GPX: … (n aktivit · m aktivních dnů)“. */
+    /**
+     * Hlavička sekce: nadpis = rozsah období („1. 12. – 31. 12.“), pod ním
+     * stručně „k 27. 12. · 34 aktivit · 15 aktivních dnů“.
+     */
     renderScope() {
-        const el = this.els.scope;
+        const els = this.els;
 
-        if (!el) {
+        if (!els || (!els.title && !els.scope)) {
             return;
         }
 
         const s = this.data.scope || {};
 
         if (!s.from || !s.to) {
-            el.textContent = 'Zatím žádný plán ani GPX aktivity – není z čeho počítat.';
+            if (els.title) {
+                els.title.textContent = 'Žádná data';
+            }
+
+            if (els.scope) {
+                els.scope.textContent = '';
+            }
+
             return;
         }
 
-        const parts = [];
         const asOf = (s.today && s.today < s.to) ? s.today : s.to;
-
-        parts.push((s.plan_count > 1 ? 'Plány' : 'Plán') + ': ' + Ui.fmtDate(s.from) + ' – ' + Ui.fmtDate(s.to)
-            + ' (úspěšnost k ' + Ui.fmtDate(asOf) + ')');
-
-        if (s.gpx_count > 0) {
-            parts.push('GPX: ' + Ui.fmtDate(s.gpx_from) + ' – ' + Ui.fmtDate(s.gpx_to)
-                + ' (' + s.gpx_count + ' ' + this.countWord(s.gpx_count, ['aktivita', 'aktivity', 'aktivit'])
+        const gpx = (s.gpx_count > 0)
+            ? s.gpx_count + ' ' + this.countWord(s.gpx_count, ['aktivita', 'aktivity', 'aktivit'])
                 + ' · ' + s.gpx_active_days + ' '
-                + this.countWord(s.gpx_active_days, ['aktivní den', 'aktivní dny', 'aktivních dnů']) + ')');
-        } else {
-            parts.push('GPX: v období zatím žádné aktivity');
+                + this.countWord(s.gpx_active_days, ['aktivní den', 'aktivní dny', 'aktivních dnů'])
+            : 'bez GPX aktivit';
+
+        if (els.title) {
+            els.title.textContent = this.fmtDay(s.from) + ' – ' + this.fmtDay(s.to);
         }
 
-        el.textContent = parts.join(' · ');
+        if (els.scope) {
+            els.scope.textContent = 'k ' + this.fmtDay(asOf) + ' · ' + gpx;
+        }
     },
 
     /** 4 KPI karty: vzdálenost GPX vs. plán, úspěšnost plánu, čas GPX, tepy a energie. */
@@ -2025,10 +2064,10 @@ const DashStats = {
             cls: 'is-time',
             icon: 'bi-stopwatch',
             label: 'Reálný čas & aktivity (GPX)',
-            value: k.gpx_duration_s > 0 ? Ui.fmtTime(k.gpx_duration_s) : '–',
+            value: this.fmtTime(k.gpx_duration_s),
             footLeft: (k.gpx_count || 0) + ' ' + this.countWord(k.gpx_count || 0, ['aktivita', 'aktivity', 'aktivit'])
                 + (k.gpx_avg_distance_m > 0 ? ' · Ø ' + Ui.fmtDistance(k.gpx_avg_distance_m) : ''),
-            footRight: k.gpx_moving_time_s > 0 ? 'v pohybu ' + Ui.fmtTime(k.gpx_moving_time_s) : '',
+            footRight: k.gpx_moving_time_s > 0 ? 'v pohybu ' + this.fmtTime(k.gpx_moving_time_s) : '',
             footRightClass: 'dash-stats-kpi-ok'
         }));
 
@@ -2156,7 +2195,8 @@ const DashStats = {
             }
 
             if (metric === 'time') {
-                return (Math.round(value * 10) / 10).toLocaleString('cs-CZ', { maximumFractionDigits: 1 }) + ' h';
+                // hodnota je v hodinách -> zpět na sekundy a čas jako H:MM (sekundy zaokrouhlené)
+                return Dashboard.fmtClock(Math.round(value * 3600)) || '0:00';
             }
 
             const count = Math.round(value);
@@ -2213,7 +2253,29 @@ const DashStats = {
 
         Ui.initHighcharts();
 
-        const suffix = metric === 'distance' ? ' km' : (metric === 'time' ? ' h' : '');
+        // u času se osa Y i tooltip zobrazují jako hodiny:minuty (sekundy zaokrouhlené)
+        const yLabels = { style: { fontSize: '10px', color: '#64748B' } };
+        let tooltip;
+
+        if (metric === 'time') {
+            yLabels.formatter = function () {
+                return Dashboard.fmtClock(Math.round(this.value * 3600)) || '0:00';
+            };
+
+            tooltip = {
+                shared: true,
+                pointFormatter: function () {
+                    return '<span style="color:' + this.color + '">●</span> ' + this.series.name + ': <b>'
+                        + (Dashboard.fmtClock(Math.round(this.y * 3600)) || '0:00') + '</b>';
+                }
+            };
+        } else {
+            tooltip = {
+                shared: true,
+                valueDecimals: metric === 'workouts' ? 0 : 1,
+                valueSuffix: metric === 'distance' ? ' km' : ''
+            };
+        }
 
         this.charts.progress = Highcharts.chart(els.chart, {
             chart: { type: 'area', height: 260, backgroundColor: 'transparent', spacing: [10, 8, 6, 8], animation: false },
@@ -2234,13 +2296,9 @@ const DashStats = {
                 min: 0,
                 title: { text: null },
                 gridLineColor: '#E2E8F0',
-                labels: { style: { fontSize: '10px', color: '#64748B' } }
+                labels: yLabels
             },
-            tooltip: {
-                shared: true,
-                valueDecimals: metric === 'workouts' ? 0 : 1,
-                valueSuffix: suffix
-            },
+            tooltip: tooltip,
             plotOptions: {
                 series: { animation: false, marker: { enabled: false }, lineWidth: 2.2, connectNulls: false },
                 area: { fillOpacity: 0.16, lineWidth: 2.2, threshold: 0 }
@@ -2280,7 +2338,7 @@ const DashStats = {
                 wrap.appendChild(dot);
                 wrap.appendChild(document.createTextNode(row.name));
                 wrap.title = row.count + ' ' + this.countWord(row.count, ['aktivita', 'aktivity', 'aktivit'])
-                    + ' · ' + (Ui.fmtTime(row.duration_s) || '–');
+                    + ' · ' + (Dashboard.fmtClock(row.duration_s) || '–');
 
                 li.append(wrap, this.node('span', 'dash-stats-mono', row.share_pct + ' % · ' + this.fmtKm1(row.distance_m)));
                 els.sportLegend.appendChild(li);
@@ -2353,17 +2411,22 @@ const DashStats = {
         });
     },
 
-    /** HR zóny: 100% bar + legenda (Ui.buildZoneBar – stejný komponent jako jinde v appce). */
+    /**
+     * HR zóny: nadpis „HR zóny – 34 aktivit s HR“, 100% bar a legenda zón.
+     * Bar je stejný komponent jako jinde v appce (Ui.buildZoneBar), jen
+     * legenda a tooltipy mají časy zaokrouhlené na minuty („15:10“).
+     */
     renderHr() {
         const els = this.els;
         const hr = (this.data && this.data.hr) || { zones: [], total_s: 0, activities: 0 };
         const total = Number(hr.total_s) || 0;
+        const activities = Number(hr.activities) || 0;
 
-        if (els.hrMeta) {
-            els.hrMeta.textContent = total > 0
-                ? Ui.fmtTime(total) + ' v zónách · ' + hr.activities + ' '
-                    + this.countWord(hr.activities, ['aktivita', 'aktivity', 'aktivit']) + ' s HR'
-                : '';
+        if (els.hrTitle) {
+            els.hrTitle.textContent = activities > 0
+                ? 'HR zóny – ' + activities + ' '
+                    + this.countWord(activities, ['aktivita', 'aktivity', 'aktivit']) + ' s HR'
+                : 'HR zóny';
         }
 
         if (!els.hr) {
@@ -2373,16 +2436,56 @@ const DashStats = {
         els.hr.textContent = '';
 
         const bar = (total > 0 && typeof Ui.buildZoneBar === 'function')
-            ? Ui.buildZoneBar(hr.zones, { showLegend: true })
+            ? Ui.buildZoneBar(hr.zones, { showLegend: false })
             : null;
 
         if (bar) {
+            const values = Ui.ZONE_KEYS.map((key, index) => Math.max(0, Math.floor(Number((hr.zones || [])[index]) || 0)));
+
+            // tooltipy segmentů: „Z1 – zahřátí: 15:10 (53 %)“ (sekundy zaokrouhlené)
+            Array.from(bar.querySelectorAll('.zone-segment')).forEach((segment) => {
+                const index = Ui.ZONE_KEYS.indexOf(segment.getAttribute('data-zone'));
+                const value = values[index] || 0;
+                const percent = Math.round((value / total) * 100);
+
+                segment.title = Ui.zoneLabel(index) + ': ' + Dashboard.fmtClock(value) + ' (' + percent + ' %)';
+            });
+
+            bar.appendChild(this.buildHrLegend(values, total));
             els.hr.appendChild(bar);
         }
 
         if (els.hrEmpty) {
             els.hrEmpty.classList.toggle('d-none', !!bar);
         }
+    },
+
+    /** Legenda HR zón pod barem – stejné třídy jako Ui.buildZoneLegend, časy H:MM. */
+    buildHrLegend(values, total) {
+        const legend = this.node('div', 'zone-legend');
+
+        values.forEach((value, index) => {
+            const item = this.node('span', 'zone-legend-item');
+            item.setAttribute('data-zone', Ui.ZONE_KEYS[index]);
+
+            const dot = this.node('span', 'zone-legend-dot');
+            dot.style.backgroundColor = Ui.ZONE_COLORS[index] || '#6c757d';
+
+            const label = this.node('span', '',
+                Ui.zoneLabel(index) + ': ' + (value > 0 ? Dashboard.fmtClock(value) : '–')
+                + ' (' + (total > 0 ? Math.round((value / total) * 100) : 0) + ' %)');
+
+            const range = Ui.zoneRange(index);
+
+            if (range) {
+                item.title = range;
+            }
+
+            item.append(dot, label);
+            legend.appendChild(item);
+        });
+
+        return legend;
     },
 
     /* ---------------- rozpady (podle sportu, podle plánu) ---------------- */

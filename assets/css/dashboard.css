@@ -280,13 +280,6 @@
     color: var(--dash-on-surface-variant);
 }
 
-.dash-count {
-    font-size: .78rem;
-    font-weight: 600;
-    color: var(--dash-gpx);
-    font-variant-numeric: tabular-nums;
-}
-
 .dash-link-btn {
     display: inline-flex;
     align-items: center;
@@ -317,7 +310,7 @@
     gap: 6px;
 }
 
-/* řádek tréninku z plánu */
+/* řádek tréninku z plánu – stejný vzhled jako řádek GPX aktivity (rámec + hover) */
 .dash-plan-item {
     display: flex;
     align-items: flex-start;
@@ -326,14 +319,14 @@
     padding: 8px 12px;
     border: 1px solid var(--dash-outline-variant);
     border-radius: var(--dash-radius-sm);
-    background: var(--dash-surface-low);
+    background: var(--dash-surface-lowest);
     cursor: pointer;
-    transition: border-color .12s ease-out, background-color .12s ease-out;
+    transition: border-color .12s ease-out;
 }
 
-.dash-plan-item:hover {
-    border-color: var(--dash-primary-container);
-    background: var(--dash-surface-lowest);
+.dash-plan-item:hover,
+.dash-plan-item:focus-visible {
+    border-color: var(--dash-gpx);
 }
 
 .dash-plan-item.is-completed .dash-plan-name {
@@ -458,14 +451,6 @@
     color: var(--dash-on-surface-variant);
     font-variant-numeric: tabular-nums;
     overflow-wrap: anywhere;
-}
-
-.dash-gpx-link {
-    font-size: .76rem;
-    font-weight: 600;
-    color: var(--dash-gpx);
-    white-space: nowrap;
-    flex-shrink: 0;
 }
 
 .dash-empty,
@@ -766,38 +751,6 @@
     color: var(--dash-on-success-container);
 }
 
-.dash-cal-foot {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    justify-content: space-between;
-    gap: 8px 12px;
-    padding: 10px 16px;
-    border-top: 1px solid var(--dash-outline-variant);
-}
-
-.dash-links {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 12px;
-}
-
-.dash-link {
-    display: inline-flex;
-    align-items: center;
-    gap: 4px;
-    font-size: .78rem;
-    font-weight: 600;
-    color: var(--dash-gpx);
-    text-decoration: none;
-}
-
-.dash-link:hover,
-.dash-link:focus-visible {
-    color: var(--dash-on-gpx-container);
-    text-decoration: underline;
-}
-
 /* malé displeje: mřížka zůstane 7 sloupců, jen nižší a úspornější */
 @media (max-width: 767.98px) {
     .dash-cell {
@@ -1071,12 +1024,6 @@
     font-size: .95rem;
     font-weight: 700;
     color: var(--dash-on-surface);
-}
-
-.dash-stats-sub {
-    margin: 2px 0 0;
-    font-size: .76rem;
-    color: var(--dash-on-surface-variant);
 }
 
 .dash-stats-mono {
