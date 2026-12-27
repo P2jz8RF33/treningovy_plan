@@ -342,8 +342,8 @@ $hrZoneLabel = static function (array $band, int $index): string {
         <!--
             Statistiky pod kalendářem (návrh _Design/graf.html) – plní DashStats
             v assets/js/dashboard.js, data počítá GET /api/dashboard_stats.php:
-              - nadpis = rozsah období („1. 12. – 31. 12.“) + řádka
-                „k 27. 12. · 34 aktivit · 15 aktivních dnů“, filtry plánu a sportu,
+              - nadpis = jeden řádek „Prosinec: 1. 12. – 31. 12. (k 27. 12. · 34
+                aktivit · 15 aktivních dnů)“, filtry plánu a sportu,
               - 4 KPI karty (vzdálenost GPX vs. plán, úspěšnost plánu, čas a
                 aktivity GPX, tepy/stoupání/energie),
               - progres (Vzdálenost / Čas / Tréninky) + podíl sportů (donut)
@@ -355,7 +355,6 @@ $hrZoneLabel = static function (array $band, int $index): string {
             <div class="dash-stats-head">
                 <div class="dash-stats-title-wrap">
                     <h2 id="dashStatsTitle">–</h2>
-                    <p class="dash-stats-scope" id="dashStatsScope"></p>
                 </div>
                 <div class="dash-stats-filters">
                     <label class="dash-stats-filter" for="dashStatsPlan">

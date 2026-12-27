@@ -1632,7 +1632,6 @@ const DashStats = {
 
         this.els = {
             title: document.getElementById('dashStatsTitle'),
-            scope: document.getElementById('dashStatsScope'),
             planSelect: document.getElementById('dashStatsPlan'),
             sportSelect: document.getElementById('dashStatsSport'),
             kpi: document.getElementById('dashStatsKpi'),
@@ -1780,8 +1779,8 @@ const DashStats = {
     /** Chybový stav: sekce zůstane, jen s hláškou místo dat. */
     showError(message) {
         try {
-            if (this.els && this.els.scope) {
-                this.els.scope.textContent = 'Statistiky se nepodařilo načíst: ' + message;
+            if (this.els && this.els.title) {
+                this.els.title.textContent = 'Statistiky se nepodařilo načíst: ' + message;
             }
         } catch (e) {
             // okno už může být zavřené (testy) – chyba se jen spolkne
@@ -1974,28 +1973,47 @@ const DashStats = {
         }
     },
 
+    /** Předpona hlavičky s názvem plánu: „Prosinec: “ / „Všechny plány: “ / „“ (bez plánu). */
+    planPrefix() {
+        const d = this.data || {};
+        const plans = d.plans || [];
+        const count = (d.scope && d.scope.plan_count) || 0;
+
+        if (count <= 0) {
+            return '';
+        }
+
+        const planId = (d.filters && d.filters.plan_id) || 0;
+
+        if (planId > 0) {
+            const plan = plans.find((p) => Number(p.id) === Number(planId));
+
+            return plan ? plan.name + ': ' : '';
+        }
+
+        if (count === 1 && plans.length === 1) {
+            return plans[0].name + ': ';
+        }
+
+        return 'Všechny plány: ';
+    },
+
     /**
-     * Hlavička sekce: nadpis = rozsah období („1. 12. – 31. 12.“), pod ním
-     * stručně „k 27. 12. · 34 aktivit · 15 aktivních dnů“.
+     * Hlavička sekce = jeden řádek:
+     * „Prosinec: 1. 12. – 31. 12. (k 27. 12. · 34 aktivit · 15 aktivních dnů)“
+     * (při více plánech „Všechny plány: …“, bez plánu jen „1. 12. – 31. 12. (…)“).
      */
     renderScope() {
         const els = this.els;
 
-        if (!els || (!els.title && !els.scope)) {
+        if (!els || !els.title) {
             return;
         }
 
         const s = this.data.scope || {};
 
         if (!s.from || !s.to) {
-            if (els.title) {
-                els.title.textContent = 'Žádná data';
-            }
-
-            if (els.scope) {
-                els.scope.textContent = '';
-            }
-
+            els.title.textContent = 'Žádná data';
             return;
         }
 
@@ -2006,13 +2024,9 @@ const DashStats = {
                 + this.countWord(s.gpx_active_days, ['aktivní den', 'aktivní dny', 'aktivních dnů'])
             : 'bez GPX aktivit';
 
-        if (els.title) {
-            els.title.textContent = this.fmtDay(s.from) + ' – ' + this.fmtDay(s.to);
-        }
-
-        if (els.scope) {
-            els.scope.textContent = 'k ' + this.fmtDay(asOf) + ' · ' + gpx;
-        }
+        els.title.textContent = this.planPrefix()
+            + this.fmtDay(s.from) + ' – ' + this.fmtDay(s.to)
+            + ' (k ' + this.fmtDay(asOf) + ' · ' + gpx + ')';
     },
 
     /** 4 KPI karty: vzdálenost GPX vs. plán, úspěšnost plánu, čas GPX, tepy a energie. */

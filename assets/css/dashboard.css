@@ -803,12 +803,6 @@
     font-size: 1.15rem;
     font-weight: 700;
     color: var(--dash-on-surface);
-}
-
-.dash-stats-scope {
-    margin: 2px 0 0;
-    font-size: .78rem;
-    color: var(--dash-on-surface-variant);
     font-variant-numeric: tabular-nums;
 }
 
