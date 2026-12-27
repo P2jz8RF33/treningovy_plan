@@ -151,9 +151,10 @@ const App = {
 
         this.setActiveMenu(hash);
 
-        // dashboard (výchozí pohled): inicializace + načtení dat měsíce a vybraného dne
+        // dashboard (výchozí pohled): inicializace + načtení dat měsíce a vybraného
+        // dne; activate() běží na pozadí, případný rejection se nesmí ztratit
         if (hash === '#/dashboard' && typeof Dashboard !== 'undefined') {
-            Dashboard.activate();
+            Promise.resolve(Dashboard.activate()).catch(() => {});
         }
 
         // kalendář se kreslí při každém vstupu na #/kalendar (start i návrat z knihovny)
@@ -332,12 +333,14 @@ const App = {
      * z modalu dne (DayModal.refreshCalendar), takže agenda je vždy aktuální.
      */
     refreshCalendar() {
+        // oba rendery jsou async (načítají data) – chyby API si řeší kalendář sám,
+        // tady jen bráníme neodchycené rejection (např. když se stránka mezitím zavře)
         if (typeof Calendar !== 'undefined' && typeof Calendar.render === 'function') {
-            Calendar.render(this.currentPlanId);
+            Promise.resolve(Calendar.render(this.currentPlanId)).catch(() => {});
         }
 
         if (typeof Calendar !== 'undefined' && typeof Calendar.renderAgenda === 'function') {
-            Calendar.renderAgenda();
+            Promise.resolve(Calendar.renderAgenda()).catch(() => {});
         }
     },
 
@@ -548,14 +551,20 @@ $(async () => {
 
     // Po startu na dashboardu se skrytý kalendář plánů předkreslí (mřížky
     // i agenda), aby byl po přepnutí na #/kalendar hned hotový. Volá se
-    // stejně jako App.refreshCalendar(), jen bez obalu dashboardu.
+    // stejně jako App.refreshCalendar(), jen bez obalu dashboardu. Jde jen
+    // o předkreslení na pozadí – když selže (nebo se stránka mezitím zavře),
+    // kalendář se vykreslí znovu při vstupu na #/kalendar.
     if (App.current() === '#/dashboard' && typeof Calendar !== 'undefined') {
-        if (typeof Calendar.render === 'function') {
-            Calendar.render(App.currentPlanId);
-        }
+        try {
+            if (typeof Calendar.render === 'function') {
+                Promise.resolve(Calendar.render(App.currentPlanId)).catch(() => {});
+            }
 
-        if (typeof Calendar.renderAgenda === 'function') {
-            Calendar.renderAgenda();
+            if (typeof Calendar.renderAgenda === 'function') {
+                Promise.resolve(Calendar.renderAgenda()).catch(() => {});
+            }
+        } catch (e) {
+            // synchronní chyba při předkreslení – vyřeší až vstup na #/kalendar
         }
     }
 

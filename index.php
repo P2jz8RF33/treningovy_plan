@@ -227,7 +227,9 @@ $hrZoneLabel = static function (array $band, int $index): string {
           - lišta: výběr aktuálního plánu a souhrny měsíce (GPX + plán),
           - inspektor dne: tréninky plánu (s vlastním „Splněno“) a GPX aktivity,
             vpravo mapa všech tras dne (den bez GPX mapu vůbec nezobrazí),
-          - měsíční mřížka se dvojími daty (plán + GPX) a navigací měsíců.
+          - měsíční mřížka se dvojími daty (plán + GPX) a navigací měsíců,
+          - statistiky „Plán vs. GPX“ (#dashStats) POD kalendářem – vlastní
+            modul DashStats a endpoint GET /api/dashboard_stats.php.
     -->
     <div id="view-dashboard" class="dash">
 
@@ -351,6 +353,133 @@ $hrZoneLabel = static function (array $band, int $index): string {
                     </a>
                 </span>
             </div>
+        </section>
+
+        <!--
+            Statistiky: Plán vs. GPX – sekce pod kalendářem (návrh _Design/graf.html).
+            Markup drží index.php, plní ho DashStats v assets/js/dashboard.js
+            (data počítá GET /api/dashboard_stats.php):
+              - filtry plánu a sportu + rozsah období,
+              - 4 KPI karty (vzdálenost GPX vs. plán, úspěšnost plánu, čas a
+                aktivity GPX, tepy/stoupání/energie),
+              - kumulativní progres (Vzdálenost / Čas / Tréninky) + podíl sportů
+                (donut) a HR zóny,
+              - rozpad podle sportu a rozpad podle plánu,
+              - celková mapa všech tras (GPX) s filtrem podle sportu.
+        -->
+        <section class="dash-stats" id="dashStats" aria-labelledby="dashStatsTitle">
+            <div class="dash-stats-head">
+                <div class="dash-stats-title-wrap">
+                    <h2 id="dashStatsTitle">Statistiky: Plán vs. GPX</h2>
+                    <p class="dash-stats-scope" id="dashStatsScope"></p>
+                </div>
+                <div class="dash-stats-filters">
+                    <label class="dash-stats-filter" for="dashStatsPlan">
+                        <i class="bi bi-calendar3" aria-hidden="true"></i>
+                        <select id="dashStatsPlan" class="form-select form-select-sm"
+                                aria-label="Filtr plánu"></select>
+                    </label>
+                    <label class="dash-stats-filter" for="dashStatsSport">
+                        <i class="bi bi-person-walking" aria-hidden="true"></i>
+                        <select id="dashStatsSport" class="form-select form-select-sm"
+                                aria-label="Filtr sportu"></select>
+                    </label>
+                </div>
+            </div>
+
+            <!-- 4 KPI karty -->
+            <div class="dash-stats-kpi" id="dashStatsKpi"></div>
+
+            <!-- kumulativní progres + podíl sportů / HR zóny -->
+            <div class="dash-stats-row">
+                <article class="dash-stats-card dash-stats-progress-card">
+                    <div class="dash-stats-card-head">
+                        <div>
+                            <h3>Kumulativní progres v čase</h3>
+                            <p class="dash-stats-sub">Naplánováno vs. odtrénováno v plánu vs. reálná GPX data</p>
+                        </div>
+                        <div class="dash-stats-tabs" role="tablist" id="dashStatsMetricTabs" aria-label="Metrika grafu">
+                            <button type="button" data-metric="distance" class="is-active" role="tab"
+                                    aria-selected="true">Vzdálenost</button>
+                            <button type="button" data-metric="time" role="tab" aria-selected="false">Čas</button>
+                            <button type="button" data-metric="workouts" role="tab" aria-selected="false">Tréninky</button>
+                        </div>
+                    </div>
+                    <div class="dash-stats-legend" id="dashStatsProgressLegend"></div>
+                    <div id="dashStatsProgressChart" class="dash-stats-chart"></div>
+                    <p class="dash-stats-placeholder d-none" id="dashStatsProgressEmpty">
+                        Pro kumulativní progres chybí období plánu.
+                    </p>
+                </article>
+
+                <article class="dash-stats-card dash-stats-share-card">
+                    <div class="dash-stats-card-head">
+                        <h3>Podíl sportů (GPX)</h3>
+                        <span class="dash-stats-mono" id="dashStatsSportTotal"></span>
+                    </div>
+                    <div class="dash-stats-donut-wrap">
+                        <div id="dashStatsSportChart" class="dash-stats-donut"></div>
+                        <ul class="dash-stats-sport-legend" id="dashStatsSportLegend"></ul>
+                    </div>
+                    <p class="dash-stats-placeholder d-none" id="dashStatsSportEmpty">
+                        Zatím žádné GPX aktivity v období.
+                    </p>
+
+                    <div class="dash-stats-hr">
+                        <div class="dash-stats-card-head">
+                            <h3>HR zóny</h3>
+                            <span class="dash-stats-mono" id="dashStatsHrMeta"></span>
+                        </div>
+                        <div id="dashStatsHr"></div>
+                        <p class="dash-stats-placeholder d-none" id="dashStatsHrEmpty">
+                            Aktivity v období nemají HR zóny.
+                        </p>
+                    </div>
+                </article>
+            </div>
+
+            <!-- rozpad podle sportu + rozpad podle plánu -->
+            <div class="dash-stats-row">
+                <article class="dash-stats-card">
+                    <div class="dash-stats-card-head">
+                        <div>
+                            <h3>Rozpad podle sportu</h3>
+                            <p class="dash-stats-sub">Porovnání naplánovaných tréninků a reálných GPX dat</p>
+                        </div>
+                    </div>
+                    <div class="dash-stats-table-wrap" id="dashStatsSportTable"></div>
+                </article>
+
+                <article class="dash-stats-card">
+                    <div class="dash-stats-card-head">
+                        <div>
+                            <h3>Rozpad podle plánu</h3>
+                            <p class="dash-stats-sub">Plnění jednotlivých tréninkových plánů v období</p>
+                        </div>
+                        <span class="dash-stats-pill" id="dashStatsPlanCount"></span>
+                    </div>
+                    <div class="dash-stats-plan-bars" id="dashStatsPlanBars"></div>
+                    <div class="dash-stats-table-wrap" id="dashStatsPlanTable"></div>
+                </article>
+            </div>
+
+            <!-- celková mapa všech tras (GPX) -->
+            <article class="dash-stats-card dash-stats-map-card">
+                <div class="dash-stats-card-head">
+                    <div>
+                        <h3>Celková mapa všech tras (GPX)</h3>
+                        <p class="dash-stats-sub" id="dashStatsMapSub"></p>
+                    </div>
+                    <div class="dash-stats-map-chips" id="dashStatsMapChips"
+                         role="group" aria-label="Filtr tras na mapě"></div>
+                </div>
+                <div class="dash-stats-map-box" id="dashStatsMapBox">
+                    <div id="dashStatsMap" class="gpx-map dash-stats-map" data-role="dash-stats-map"></div>
+                </div>
+                <p class="dash-stats-placeholder d-none" id="dashStatsMapEmpty">
+                    Žádné GPX trasy k vykreslení v tomto výběru.
+                </p>
+            </article>
         </section>
 
     </div>

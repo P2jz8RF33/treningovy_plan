@@ -821,3 +821,575 @@
 
 
 
+
+/* ==========================================================================
+   Statistiky: Plán vs. GPX (sekce pod kalendářem, návrh _Design/graf.html)
+   ========================================================================== */
+
+.dash-stats {
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+}
+
+/* hlavička + filtry */
+.dash-stats-head {
+    background: var(--dash-surface-lowest);
+    border: 1px solid var(--dash-outline-variant);
+    border-radius: var(--dash-radius);
+    padding: 12px 16px;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px 16px;
+}
+
+.dash-stats-title-wrap h2 {
+    margin: 0;
+    font-size: 1.15rem;
+    font-weight: 700;
+    color: var(--dash-on-surface);
+}
+
+.dash-stats-scope {
+    margin: 2px 0 0;
+    font-size: .78rem;
+    color: var(--dash-on-surface-variant);
+    font-variant-numeric: tabular-nums;
+}
+
+.dash-stats-filters {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+}
+
+.dash-stats-filter {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 0 8px;
+    border: 1px solid var(--dash-outline-variant);
+    border-radius: var(--dash-radius-sm);
+    background: var(--dash-surface-lowest);
+    color: var(--dash-on-surface-variant);
+}
+
+.dash-stats-filter > i {
+    font-size: .9rem;
+}
+
+.dash-stats-filter .form-select {
+    border: 0;
+    background-color: transparent;
+    padding-top: 4px;
+    padding-bottom: 4px;
+    padding-left: 0;
+    font-size: .82rem;
+    font-weight: 600;
+    color: var(--dash-on-surface);
+    box-shadow: none;
+    max-width: 230px;
+}
+
+/* KPI karty */
+.dash-stats-kpi {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 12px;
+}
+
+@media (min-width: 576px) {
+    .dash-stats-kpi {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+}
+
+@media (min-width: 1200px) {
+    .dash-stats-kpi {
+        grid-template-columns: repeat(4, minmax(0, 1fr));
+    }
+}
+
+.dash-stats-kpi-card {
+    background: var(--dash-surface-lowest);
+    border: 1px solid var(--dash-outline-variant);
+    border-radius: var(--dash-radius);
+    padding: 12px 14px;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    min-width: 0;
+}
+
+.dash-stats-kpi-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+}
+
+.dash-stats-kpi-label {
+    font-size: .68rem;
+    font-weight: 700;
+    letter-spacing: .03em;
+    text-transform: uppercase;
+    color: var(--dash-on-surface-variant);
+}
+
+.dash-stats-kpi-top i {
+    font-size: 1rem;
+    color: var(--dash-primary);
+}
+
+.dash-stats-kpi-card.is-plan i { color: var(--dash-warning); }
+.dash-stats-kpi-card.is-time i { color: var(--dash-gpx); }
+.dash-stats-kpi-card.is-hr i { color: #943000; }
+
+.dash-stats-kpi-main {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 6px;
+}
+
+.dash-stats-kpi-value {
+    font-size: 1.55rem;
+    font-weight: 700;
+    line-height: 1.15;
+    color: var(--dash-on-surface);
+    font-variant-numeric: tabular-nums;
+}
+
+.dash-stats-kpi-card.is-gpx .dash-stats-kpi-value { color: var(--dash-gpx); }
+
+.dash-stats-kpi-of {
+    font-size: .82rem;
+    color: var(--dash-on-surface-variant);
+    font-variant-numeric: tabular-nums;
+}
+
+.dash-stats-kpi-foot {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 4px 8px;
+    padding-top: 6px;
+    border-top: 1px solid var(--dash-outline-variant);
+    font-size: .76rem;
+    color: var(--dash-on-surface-variant);
+    font-variant-numeric: tabular-nums;
+}
+
+.dash-stats-kpi-foot.is-stack {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 4px;
+}
+
+.dash-stats-kpi-badge {
+    padding: 1px 9px;
+    border-radius: 999px;
+    background: var(--dash-gpx-container);
+    color: var(--dash-on-gpx-container);
+    font-size: .74rem;
+    font-weight: 700;
+    white-space: nowrap;
+}
+
+.dash-stats-kpi-badge.is-muted {
+    background: var(--dash-surface-low);
+    color: var(--dash-on-surface-variant);
+}
+
+.dash-stats-kpi-warn {
+    color: var(--dash-error);
+    font-weight: 600;
+}
+
+.dash-stats-kpi-ok {
+    color: var(--dash-gpx);
+    font-weight: 600;
+    white-space: nowrap;
+}
+
+.dash-stats-kpi-bar {
+    height: 8px;
+    border-radius: 999px;
+    background: var(--dash-surface-low);
+    overflow: hidden;
+}
+
+.dash-stats-kpi-bar > span {
+    display: block;
+    height: 100%;
+    border-radius: 999px;
+    background: var(--dash-primary);
+}
+
+/* řádky karet: progres (7) + podíl sportů (5), rozpady (6 + 6) */
+.dash-stats-row {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 16px;
+}
+
+@media (min-width: 992px) {
+    .dash-stats-row {
+        grid-template-columns: repeat(12, minmax(0, 1fr));
+    }
+
+    .dash-stats-row > .dash-stats-card { grid-column: span 6; }
+    .dash-stats-row > .dash-stats-progress-card { grid-column: span 7; }
+    .dash-stats-row > .dash-stats-share-card { grid-column: span 5; }
+}
+
+.dash-stats-card {
+    background: var(--dash-surface-lowest);
+    border: 1px solid var(--dash-outline-variant);
+    border-radius: var(--dash-radius);
+    padding: 14px 16px;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    min-width: 0;
+}
+
+.dash-stats-card-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 8px 12px;
+}
+
+.dash-stats-card-head h3 {
+    margin: 0;
+    font-size: .95rem;
+    font-weight: 700;
+    color: var(--dash-on-surface);
+}
+
+.dash-stats-sub {
+    margin: 2px 0 0;
+    font-size: .76rem;
+    color: var(--dash-on-surface-variant);
+}
+
+.dash-stats-mono {
+    font-size: .76rem;
+    font-weight: 600;
+    color: var(--dash-on-surface-variant);
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+}
+
+/* přepínač metriky grafu */
+.dash-stats-tabs {
+    display: inline-flex;
+    gap: 2px;
+    padding: 3px;
+    border: 1px solid var(--dash-outline-variant);
+    border-radius: var(--dash-radius-sm);
+    background: var(--dash-surface-low);
+}
+
+.dash-stats-tabs button {
+    border: 0;
+    background: transparent;
+    padding: 4px 10px;
+    border-radius: 6px;
+    font-size: .74rem;
+    font-weight: 600;
+    color: var(--dash-on-surface-variant);
+}
+
+.dash-stats-tabs button.is-active {
+    background: var(--dash-on-surface);
+    color: #fff;
+}
+
+.dash-stats-legend {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px 16px;
+    font-size: .76rem;
+    color: var(--dash-on-surface-variant);
+}
+
+.dash-stats-legend-item {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    white-space: nowrap;
+}
+
+.dash-stats-legend-dot {
+    display: inline-block;
+    width: 10px;
+    height: 10px;
+    border-radius: 50%;
+}
+
+.dash-stats-legend-value {
+    font-weight: 700;
+    color: var(--dash-on-surface);
+    font-variant-numeric: tabular-nums;
+}
+
+.dash-stats-chart {
+    width: 100%;
+    min-height: 240px;
+}
+
+/* podíl sportů (donut) + HR zóny */
+.dash-stats-donut-wrap {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 12px 16px;
+}
+
+.dash-stats-donut {
+    width: 140px;
+    height: 140px;
+    flex: 0 0 auto;
+}
+
+.dash-stats-sport-legend {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    flex: 1 1 160px;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+}
+
+.dash-stats-sport-legend li {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    font-size: .82rem;
+    color: var(--dash-on-surface);
+}
+
+.dash-stats-sport-legend .dash-stats-legend-item {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.dash-stats-hr {
+    border-top: 1px solid var(--dash-outline-variant);
+    padding-top: 10px;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    margin-top: auto;
+}
+
+.dash-stats-placeholder {
+    margin: 0;
+    font-size: .78rem;
+    color: var(--dash-on-surface-variant);
+    padding: 6px 0;
+}
+
+/* tabulky rozpadů */
+.dash-stats-table-wrap {
+    overflow-x: auto;
+}
+
+.dash-stats-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: .8rem;
+}
+
+.dash-stats-table th {
+    padding: 4px 6px;
+    border-bottom: 1px solid var(--dash-outline-variant);
+    font-size: .7rem;
+    font-weight: 700;
+    color: var(--dash-on-surface-variant);
+    text-align: left;
+    white-space: nowrap;
+}
+
+.dash-stats-table td {
+    padding: 6px;
+    border-bottom: 1px solid var(--dash-surface-low);
+    color: var(--dash-on-surface);
+    vertical-align: middle;
+}
+
+.dash-stats-table tbody tr:last-child td {
+    border-bottom: 0;
+}
+
+.dash-stats-table tfoot td {
+    border-top: 1px solid var(--dash-outline-variant);
+    border-bottom: 0;
+    background: var(--dash-surface-low);
+    font-weight: 700;
+}
+
+.dash-stats-table .is-num {
+    text-align: right;
+    white-space: nowrap;
+    font-variant-numeric: tabular-nums;
+}
+
+.dash-stats-table .is-muted { color: var(--dash-on-surface-variant); }
+.dash-stats-table .is-gpx { color: var(--dash-gpx); font-weight: 700; }
+.dash-stats-table .is-good { color: var(--dash-success); }
+.dash-stats-table .is-warn { color: var(--dash-warning); }
+.dash-stats-table .is-bad { color: var(--dash-error); }
+
+.dash-stats-sport-cell {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-weight: 600;
+    white-space: nowrap;
+}
+
+.dash-stats-sport-cell i {
+    color: var(--dash-on-surface-variant);
+    font-size: .85rem;
+}
+
+.dash-stats-row-empty {
+    padding: 8px 0;
+    font-size: .78rem;
+    color: var(--dash-on-surface-variant);
+}
+
+/* rozpad podle plánu – pruhy */
+.dash-stats-pill {
+    padding: 2px 10px;
+    border-radius: 999px;
+    background: var(--dash-surface-low);
+    font-size: .72rem;
+    font-weight: 600;
+    color: var(--dash-on-surface-variant);
+    white-space: nowrap;
+}
+
+.dash-stats-plan-bars {
+    background: var(--dash-surface-low);
+    border-radius: var(--dash-radius-sm);
+    padding: 10px 12px;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+
+.dash-stats-plan-bars-head {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 8px;
+}
+
+.dash-stats-plan-bars-head strong {
+    font-size: .85rem;
+    color: var(--dash-on-surface);
+}
+
+.dash-stats-plan-bars-head .is-good { color: var(--dash-success); }
+.dash-stats-plan-bars-head .is-warn { color: var(--dash-warning); }
+.dash-stats-plan-bars-head .is-muted { color: var(--dash-on-surface-variant); }
+
+.dash-stats-plan-bar-row {
+    display: grid;
+    grid-template-columns: 92px minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 8px;
+    font-size: .74rem;
+    color: var(--dash-on-surface-variant);
+}
+
+.dash-stats-plan-bar-track {
+    height: 14px;
+    border-radius: 6px;
+    background: #E2E8F0;
+    overflow: hidden;
+}
+
+.dash-stats-plan-bar-fill {
+    display: block;
+    height: 100%;
+    border-radius: 6px;
+}
+
+.dash-stats-plan-bar-fill.is-plan { background: var(--dash-primary); }
+.dash-stats-plan-bar-fill.is-done { background: var(--dash-success); }
+.dash-stats-plan-bar-fill.is-gpx { background: var(--dash-gpx); }
+
+.dash-stats-plan-bar-value {
+    min-width: 64px;
+    text-align: right;
+    font-weight: 600;
+    color: var(--dash-on-surface);
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+}
+
+/* mapa všech tras */
+.dash-stats-map-chips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+}
+
+.dash-stats-map-chip {
+    border: 0;
+    padding: 4px 12px;
+    border-radius: 999px;
+    background: var(--dash-surface-low);
+    color: var(--dash-on-surface-variant);
+    font-size: .74rem;
+    font-weight: 600;
+    white-space: nowrap;
+}
+
+.dash-stats-map-chip:hover,
+.dash-stats-map-chip:focus-visible {
+    background: #E2E8F0;
+    color: var(--dash-on-surface);
+}
+
+.dash-stats-map-chip.is-active {
+    background: var(--dash-primary);
+    color: #fff;
+}
+
+.dash-stats-map-box {
+    position: relative;
+    border-radius: var(--dash-radius-sm);
+    overflow: hidden;
+}
+
+.dash-stats-map {
+    width: 100%;
+    height: 320px;
+    border-radius: var(--dash-radius-sm);
+    background: var(--dash-surface-low);
+}
+
+@media (max-width: 575.98px) {
+    .dash-stats-map {
+        height: 240px;
+    }
+}
+
+
+
