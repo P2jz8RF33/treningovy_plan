@@ -32,6 +32,13 @@
  * posílá jako `avg_cadence` – jedno obecné číslo bez jednotky; jestli jde
  * o kroky/min nebo záběry/min, pozná uživatel podle sportu.
  *
+ * Jediná výjimka je splnění cíle dne (POST /api/day_goal.php): po nahrání
+ * souboru (a znovu při změně sportu / data / délky / času – GPX může mít
+ * špatně zařazený sport) se ověří, jestli aktivita nepřekročila plánovaný
+ * cíl dne (stejný sport, gpx délka > cíl délka a/nebo gpx čas > cíl čas).
+ * Když ano, server trénink označí jako splněný a pod mapou se vypíše
+ * „Cíl „…“ splněn.“ (i když už splněný byl – stav se mění jen jednou).
+ *
  * Drag & drop: přetažení souboru přes modal zobrazí poloprůhledný overlay
  * („Přetáhni sem GPX/TCX“), drop ho schová a soubor zpracuje. Aby prohlížeč
  * soubor mimo modal neotevřel v nové kartě, visí na window preventDefault
@@ -54,6 +61,8 @@ const ActivityModal = {
     parsing: false,
     /** Probíhá ukládání? (druhý klik na „Uložit“ se ignoruje) */
     saving: false,
+    /** Pořadové číslo kontroly cíle dne (starší odpověď nesmí přepsat novější). */
+    goalSeq: 0,
     /** Instance mapy trasy (GpxMap, fáze 23) – null = mapa není / Leaflet chybí. */
     map: null,
     /**
@@ -119,7 +128,8 @@ const ActivityModal = {
             fileName: document.getElementById('activityFileName'),
             dropzone: document.getElementById('activityDropzone'),
             map: document.getElementById('activityMap'),
-            mapEmpty: document.getElementById('activityMapEmpty')
+            mapEmpty: document.getElementById('activityMapEmpty'),
+            goal: document.getElementById('activityGoal')
         };
 
         this.modal = new bootstrap.Modal(el);
@@ -178,6 +188,16 @@ const ActivityModal = {
         }
 
         this.bindDragEvents();
+
+        // změna sportu / data / délky / času -> znovu ověřit splnění cíle dne
+        // (GPX může mít špatně zařazený sport a uživatel ho v selectu opraví)
+        ['actDate', 'actSport', 'actDistance', 'actDuration'].forEach((id) => {
+            const field = document.getElementById(id);
+
+            if (field) {
+                field.addEventListener('change', () => this.checkGoal());
+            }
+        });
 
         // po otevření vzniká mapa – Leaflet potřebuje viditelný kontejner
         el.addEventListener('shown.bs.modal', () => {
@@ -279,6 +299,7 @@ const ActivityModal = {
         this.parsed = null;
         this.parsing = false;
         this.saving = false;
+        this.goalSeq++;
 
         if (form) {
             // reset() sám vrátí hodnoty na výchozí, ale u number inputů
@@ -315,6 +336,7 @@ const ActivityModal = {
         this.showError('');
         this.showWarnings(null);
         this.resetMap();
+        this.showGoal([]);
     },
 
     /* ---------------- mapa trasy (Leaflet, fáze 23) ---------------- */
@@ -418,6 +440,120 @@ const ActivityModal = {
         }
 
         this.setMapText(message || '');
+    },
+
+    /* ---------------- splnění cíle dne (POST /api/day_goal.php) ---------------- */
+
+    /**
+     * Ověří, jestli nahraná aktivita nesplnila plánovaný cíl dne, a výsledek
+     * vypíše pod mapu.
+     *
+     * Posílá datum, sport, délku a čas z formuláře; server najde trénink se
+     * stejným sportem a překročeným cílem (gpx > cíl), označí ho jako splněný
+     * a vrátí seznam splněných cílů. Když se něco nově označilo, obnoví se
+     * pohled (kalendář / dashboard), aby byl splněný trénink hned vidět.
+     *
+     * Volá se po nahrání souboru a při změně sportu / data / délky / času.
+     *
+     * @returns {Promise<Object|null>} odpověď API (null = neúplné zadání / chyba)
+     */
+    async checkGoal() {
+        const box = this.els.goal;
+
+        if (!box) {
+            return null;
+        }
+
+        const date = this.fieldValue('actDate');
+        const sport = Number(this.fieldValue('actSport')) || 0;
+        const rawDistance = this.fieldValue('actDistance');
+        const distance = rawDistance === '' ? null : Number(rawDistance);
+        const duration = Ui.parseTimeInput(this.fieldValue('actDuration')).value;
+        const seq = ++this.goalSeq;
+
+        // bez data a sportu není co ověřovat (cíl se nemá kam zapsat)
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || sport <= 0) {
+            this.showGoal([]);
+
+            return null;
+        }
+
+        let result;
+
+        try {
+            result = await Api.post('/api/day_goal.php', {
+                date: date,
+                sport_type_id: sport,
+                distance_m: distance !== null && isFinite(distance) ? Math.round(distance) : null,
+                duration_s: duration
+            });
+        } catch (e) {
+            if (seq === this.goalSeq) {
+                this.showGoal([]);
+            }
+
+            return null;
+        }
+
+        // mezitím proběhla novější kontrola (změna sportu / jiný soubor)
+        if (seq !== this.goalSeq) {
+            return null;
+        }
+
+        this.showGoal(result && Array.isArray(result.goals) ? result.goals : []);
+
+        // nově označený splněný trénink -> překreslit kalendář / dashboard
+        if (result && Array.isArray(result.marked) && result.marked.length > 0) {
+            this.refreshView();
+        }
+
+        return result;
+    },
+
+    /**
+     * Vypíše pod mapu splněné cíle (každý na vlastní řádek).
+     * Prázdné pole / null pole schová.
+     *
+     * @param {Array<Object>|null} goals
+     */
+    showGoal(goals) {
+        const box = this.els.goal;
+
+        if (!box) {
+            return;
+        }
+
+        const list = Array.isArray(goals) ? goals : [];
+
+        box.textContent = '';
+        this.toggleAlert(box, list.length > 0);
+
+        list.forEach((goal) => {
+            const line = document.createElement('div');
+            line.textContent = this.goalText(goal);
+            box.appendChild(line);
+        });
+    },
+
+    /**
+     * Text splněného cíle: „Cíl „Procházka“ (3 km) splněn.“
+     * Popis cíle = co bylo potřeba splnit (délka a/nebo čas), jak to má
+     * položka plánovaného tréninku.
+     */
+    goalText(goal) {
+        const g = goal || {};
+        const name = String(g.training_name || g.item_name || '').trim() || 'Trénink';
+        const parts = [];
+
+        if (Number(g.distance_m) > 0) {
+            parts.push(Ui.fmtDistance(g.distance_m));
+        }
+
+        if (Number(g.time_s) > 0) {
+            parts.push(Ui.fmtTime(g.time_s));
+        }
+
+        return 'Cíl „' + name + '“' + (parts.length ? ' (' + parts.join(', ') + ')' : '') + ' splněn.';
     },
 
     /* ---------------- sporty ---------------- */
@@ -537,6 +673,9 @@ const ActivityModal = {
 
             // mapa hned po parsování (body trasy z ActivityParseru)
             this.drawMap(data.track_points);
+
+            // kontrola splnění cíle dne (stejný sport + překročená délka/čas)
+            this.checkGoal();
 
             Ui.toast('Soubor „' + filename + '“ načten.', 'success');
         } catch (e) {
@@ -1054,6 +1193,9 @@ const ActivityModal = {
         Ui.loading(this.els.content, true);
 
         try {
+            // poslední kontrola cíle dne (kdyby uživatel hodnoty jen napsal a hned uložil)
+            await this.checkGoal();
+
             const activity = await Api.post('/api/gpx_activities.php', data);
 
             Ui.toast('Aktivita uložena (' + Ui.fmtDate(activity.activity_date) + ').', 'success');

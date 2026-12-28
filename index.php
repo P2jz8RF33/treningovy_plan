@@ -1194,6 +1194,10 @@ $hrZoneLabel = static function (array $band, int $index): string {
                                 Trasa se zobrazí po nahrání souboru s GPS body.
                             </p>
                         </div>
+
+                        <!-- splnění cíle dne (kontrola po nahrání souboru a při změně sportu) -->
+                        <div id="activityGoal" class="alert alert-success d-none mt-2 mb-0" data-role="activity-goal"
+                             role="status" aria-live="polite" style="display:none"></div>
                     </div>
                 </div>
             </div>

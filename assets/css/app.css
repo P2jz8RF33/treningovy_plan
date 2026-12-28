@@ -1492,6 +1492,11 @@ button.calendar-day:not(:disabled):hover {
     margin-top: .15rem;
 }
 
+/* splnění cíle dne pod mapou – víc splněných cílů pod sebou */
+#activityGoal > div + div {
+    margin-top: .15rem;
+}
+
 /* na mobilu menší overlay i dropzone popisek (modal je fullscreen) */
 @media (max-width: 767.98px) {
     .activity-drop-overlay {
