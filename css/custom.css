@@ -1,0 +1,180 @@
+/* ================================================================
+   Bootstrap 5 – globální zmenšení rozestupů a řádkování
+   Načtěte PO bootstrap.css (ať přepíše výchozí hodnoty)
+
+   Intenzitu řídí --shrink:
+     1.0  = beze změny
+     0.9  = jemné zmenšení (10 %)
+     0.75 = doporučené (25 %)   ← výchozí níže
+     0.5  = agresivní (50 %)
+   ================================================================ */
+
+:root {
+  --shrink: 0.65;
+
+  /* Mezera mezi sloupci gridu (výchozí 1.5rem) */
+  --bs-gutter-x: 1 rem;
+  --bs-gutter-y: 0;
+}
+
+/* ---------- GRID: gutter a padding sloupců ---------- */
+.row {
+  --bs-gutter-x: 1 rem !important;
+}
+
+/* ---------- TYPOGRAFIE: řádkování a odstavce ---------- */
+body {
+  line-height: 1.25;                              /* výchozí 1.5 */
+}
+
+p {
+  margin-bottom: calc(1rem * var(--shrink));
+}
+
+h1, h2, h3, h4, h5, h6 {
+  margin-top: 0;
+  margin-bottom: calc(0.5rem * var(--shrink));
+}
+
+ul, ol, dl {
+  margin-top: 0;
+  margin-bottom: calc(1rem * var(--shrink));
+}
+
+blockquote {
+  margin: 0 0 calc(1rem * var(--shrink));
+}
+
+hr {
+  margin: calc(1rem * var(--shrink)) 0;
+}
+
+/* ---------- MARGIN UTILITY (base – bez responzivních variant) ---------- */
+.m-0  { margin: 0 !important; }
+.m-1  { margin: calc(0.25rem * var(--shrink)) !important; }
+.m-2  { margin: calc(0.5rem  * var(--shrink)) !important; }
+.m-3  { margin: calc(1rem    * var(--shrink)) !important; }
+.m-4  { margin: calc(1.5rem  * var(--shrink)) !important; }
+.m-5  { margin: calc(3rem    * var(--shrink)) !important; }
+
+.mt-0 { margin-top: 0 !important; }
+.mt-1 { margin-top: calc(0.25rem * var(--shrink)) !important; }
+.mt-2 { margin-top: calc(0.5rem  * var(--shrink)) !important; }
+.mt-3 { margin-top: calc(1rem    * var(--shrink)) !important; }
+.mt-4 { margin-top: calc(1.5rem  * var(--shrink)) !important; }
+.mt-5 { margin-top: calc(3rem    * var(--shrink)) !important; }
+
+.mb-0 { margin-bottom: 0 !important; }
+.mb-1 { margin-bottom: calc(0.25rem * var(--shrink)) !important; }
+.mb-2 { margin-bottom: calc(0.5rem  * var(--shrink)) !important; }
+.mb-3 { margin-bottom: calc(1rem    * var(--shrink)) !important; }
+.mb-4 { margin-bottom: calc(1.5rem  * var(--shrink)) !important; }
+.mb-5 { margin-bottom: calc(3rem    * var(--shrink)) !important; }
+
+.ms-0 { margin-left: 0 !important; }
+.ms-1 { margin-left: calc(0.25rem * var(--shrink)) !important; }
+.ms-2 { margin-left: calc(0.5rem  * var(--shrink)) !important; }
+.ms-3 { margin-left: calc(1rem    * var(--shrink)) !important; }
+.ms-4 { margin-left: calc(1.5rem  * var(--shrink)) !important; }
+.ms-5 { margin-left: calc(3rem    * var(--shrink)) !important; }
+
+.me-0 { margin-right: 0 !important; }
+.me-1 { margin-right: calc(0.25rem * var(--shrink)) !important; }
+.me-2 { margin-right: calc(0.5rem  * var(--shrink)) !important; }
+.me-3 { margin-right: calc(1rem    * var(--shrink)) !important; }
+.me-4 { margin-right: calc(1.5rem  * var(--shrink)) !important; }
+.me-5 { margin-right: calc(3rem    * var(--shrink)) !important; }
+
+.mx-0 { margin-left: 0 !important; margin-right: 0 !important; }
+.mx-1 { margin-left: calc(0.25rem * var(--shrink)) !important; margin-right: calc(0.25rem * var(--shrink)) !important; }
+.mx-2 { margin-left: calc(0.5rem  * var(--shrink)) !important; margin-right: calc(0.5rem  * var(--shrink)) !important; }
+.mx-3 { margin-left: calc(1rem    * var(--shrink)) !important; margin-right: calc(1rem    * var(--shrink)) !important; }
+.mx-4 { margin-left: calc(1.5rem  * var(--shrink)) !important; margin-right: calc(1.5rem  * var(--shrink)) !important; }
+.mx-5 { margin-left: calc(3rem    * var(--shrink)) !important; margin-right: calc(3rem    * var(--shrink)) !important; }
+
+.my-0 { margin-top: 0 !important; margin-bottom: 0 !important; }
+.my-1 { margin-top: calc(0.25rem * var(--shrink)) !important; margin-bottom: calc(0.25rem * var(--shrink)) !important; }
+.my-2 { margin-top: calc(0.5rem  * var(--shrink)) !important; margin-bottom: calc(0.5rem  * var(--shrink)) !important; }
+.my-3 { margin-top: calc(1rem    * var(--shrink)) !important; margin-bottom: calc(1rem    * var(--shrink)) !important; }
+.my-4 { margin-top: calc(1.5rem  * var(--shrink)) !important; margin-bottom: calc(1.5rem  * var(--shrink)) !important; }
+.my-5 { margin-top: calc(3rem    * var(--shrink)) !important; margin-bottom: calc(3rem    * var(--shrink)) !important; }
+
+/* ---------- PADDING UTILITY ---------- */
+.p-0  { padding: 0 !important; }
+.p-1  { padding: calc(0.25rem * var(--shrink)) !important; }
+.p-2  { padding: calc(0.5rem  * var(--shrink)) !important; }
+.p-3  { padding: calc(1rem    * var(--shrink)) !important; }
+.p-4  { padding: calc(1.5rem  * var(--shrink)) !important; }
+.p-5  { padding: calc(3rem    * var(--shrink)) !important; }
+
+.pt-0 { padding-top: 0 !important; }
+.pt-1 { padding-top: calc(0.25rem * var(--shrink)) !important; }
+.pt-2 { padding-top: calc(0.5rem  * var(--shrink)) !important; }
+.pt-3 { padding-top: calc(1rem    * var(--shrink)) !important; }
+.pt-4 { padding-top: calc(1.5rem  * var(--shrink)) !important; }
+.pt-5 { padding-top: calc(3rem    * var(--shrink)) !important; }
+
+.pb-0 { padding-bottom: 0 !important; }
+.pb-1 { padding-bottom: calc(0.25rem * var(--shrink)) !important; }
+.pb-2 { padding-bottom: calc(0.5rem  * var(--shrink)) !important; }
+.pb-3 { padding-bottom: calc(1rem    * var(--shrink)) !important; }
+.pb-4 { padding-bottom: calc(1.5rem  * var(--shrink)) !important; }
+.pb-5 { padding-bottom: calc(3rem    * var(--shrink)) !important; }
+
+.ps-0 { padding-left: 0 !important; }
+.ps-1 { padding-left: calc(0.25rem * var(--shrink)) !important; }
+.ps-2 { padding-left: calc(0.5rem  * var(--shrink)) !important; }
+.ps-3 { padding-left: calc(1rem    * var(--shrink)) !important; }
+.ps-4 { padding-left: calc(1.5rem  * var(--shrink)) !important; }
+.ps-5 { padding-left: calc(3rem    * var(--shrink)) !important; }
+
+.pe-0 { padding-right: 0 !important; }
+.pe-1 { padding-right: calc(0.25rem * var(--shrink)) !important; }
+.pe-2 { padding-right: calc(0.5rem  * var(--shrink)) !important; }
+.pe-3 { padding-right: calc(1rem    * var(--shrink)) !important; }
+.pe-4 { padding-right: calc(1.5rem  * var(--shrink)) !important; }
+.pe-5 { padding-right: calc(3rem    * var(--shrink)) !important; }
+
+.px-0 { padding-left: 0 !important; padding-right: 0 !important; }
+.px-1 { padding-left: calc(0.25rem * var(--shrink)) !important; padding-right: calc(0.25rem * var(--shrink)) !important; }
+.px-2 { padding-left: calc(0.5rem  * var(--shrink)) !important; padding-right: calc(0.5rem  * var(--shrink)) !important; }
+.px-3 { padding-left: calc(1rem    * var(--shrink)) !important; padding-right: calc(1rem    * var(--shrink)) !important; }
+.px-4 { padding-left: calc(1.5rem  * var(--shrink)) !important; padding-right: calc(1.5rem  * var(--shrink)) !important; }
+.px-5 { padding-left: calc(3rem    * var(--shrink)) !important; padding-right: calc(3rem    * var(--shrink)) !important; }
+
+.py-0 { padding-top: 0 !important; padding-bottom: 0 !important; }
+.py-1 { padding-top: calc(0.25rem * var(--shrink)) !important; padding-bottom: calc(0.25rem * var(--shrink)) !important; }
+.py-2 { padding-top: calc(0.5rem  * var(--shrink)) !important; padding-bottom: calc(0.5rem  * var(--shrink)) !important; }
+.py-3 { padding-top: calc(1rem    * var(--shrink)) !important; padding-bottom: calc(1rem    * var(--shrink)) !important; }
+.py-4 { padding-top: calc(1.5rem  * var(--shrink)) !important; padding-bottom: calc(1.5rem  * var(--shrink)) !important; }
+.py-5 { padding-top: calc(3rem    * var(--shrink)) !important; padding-bottom: calc(3rem    * var(--shrink)) !important; }
+
+/* ---------- GAP utility (flex / grid gap) ---------- */
+.gap-0 { gap: 0 !important; }
+.gap-1 { gap: calc(0.25rem * var(--shrink)) !important; }
+.gap-2 { gap: calc(0.5rem  * var(--shrink)) !important; }
+.gap-3 { gap: calc(1rem    * var(--shrink)) !important; }
+.gap-4 { gap: calc(1.5rem  * var(--shrink)) !important; }
+.gap-5 { gap: calc(3rem    * var(--shrink)) !important; }
+
+/* ---------- GRID GAPS (g-* na .row) ---------- */
+.g-0 { --bs-gutter-x: 0 !important; --bs-gutter-y: 0 !important; }
+.g-1 { --bs-gutter-x: calc(0.25rem * var(--shrink)) !important; --bs-gutter-y: calc(0.25rem * var(--shrink)) !important; }
+.g-2 { --bs-gutter-x: calc(0.5rem  * var(--shrink)) !important; --bs-gutter-y: calc(0.5rem  * var(--shrink)) !important; }
+.g-3 { --bs-gutter-x: calc(1rem    * var(--shrink)) !important; --bs-gutter-y: calc(1rem    * var(--shrink)) !important; }
+.g-4 { --bs-gutter-x: calc(1.5rem  * var(--shrink)) !important; --bs-gutter-y: calc(1.5rem  * var(--shrink)) !important; }
+.g-5 { --bs-gutter-x: calc(3rem    * var(--shrink)) !important; --bs-gutter-y: calc(3rem    * var(--shrink)) !important; }
+
+.gx-0 { --bs-gutter-x: 0 !important; }
+.gx-1 { --bs-gutter-x: calc(0.25rem * var(--shrink)) !important; }
+.gx-2 { --bs-gutter-x: calc(0.5rem  * var(--shrink)) !important; }
+.gx-3 { --bs-gutter-x: calc(1rem    * var(--shrink)) !important; }
+.gx-4 { --bs-gutter-x: calc(1.5rem  * var(--shrink)) !important; }
+.gx-5 { --bs-gutter-x: calc(3rem    * var(--shrink)) !important; }
+
+.gy-0 { --bs-gutter-y: 0 !important; }
+.gy-1 { --bs-gutter-y: calc(0.25rem * var(--shrink)) !important; }
+.gy-2 { --bs-gutter-y: calc(0.5rem  * var(--shrink)) !important; }
+.gy-3 { --bs-gutter-y: calc(1rem    * var(--shrink)) !important; }
+.gy-4 { --bs-gutter-y: calc(1.5rem  * var(--shrink)) !important; }
+.gy-5 { --bs-gutter-y: calc(3rem    * var(--shrink)) !important; }
