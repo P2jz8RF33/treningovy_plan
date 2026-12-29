@@ -502,8 +502,11 @@ const ActivityModal = {
 
         this.showGoal(result && Array.isArray(result.goals) ? result.goals : []);
 
-        // nově označený splněný trénink -> překreslit kalendář / dashboard
-        if (result && Array.isArray(result.marked) && result.marked.length > 0) {
+        // nově označený splněný trénink -> překreslit kalendář / dashboard.
+        // Při ukládání (save) se pohled obnoví až po POSTu aktivity – jeden
+        // reload stačí a zbytečná obnova nezdrží samotné uložení.
+        if (result && Array.isArray(result.marked) && result.marked.length > 0
+            && this.saving !== true) {
             this.refreshView();
         }
 

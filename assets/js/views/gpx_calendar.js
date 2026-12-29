@@ -142,12 +142,18 @@ const GpxCalendar = {
      * na jiný měsíc, nemá ho uložení aktivity vrátit na dnešek. Mřížku
      * překreslí okamžitě (ze starých dat) a data měsíce dotáhne znovu.
      *
-     * @returns {HTMLElement|null} překreslená mřížka (null = view není v DOM)
+     * @returns {HTMLElement|null} překreslená mřížka (null = view není v DOM
+     *         nebo se ještě neinicializoval – pak není co načítat)
      */
     refresh() {
         this.cacheEls();
 
-        if (!this.els.grid) {
+        // View se ještě nikdy neinicializoval (uživatel je jinde, typicky na
+        // dashboardu, a ukládá aktivitu z modalu „Nová aktivita“): stav nemá
+        // platný měsíc (year/month = 0), takže by se vykreslila nesmyslná
+        // mřížka a API by vrátilo 400 „Neplatný měsíc“. Data se načtou až při
+        // vstupu na #/gpx_data (init()).
+        if (!this.els.grid || !this.initialized) {
             return null;
         }
 
