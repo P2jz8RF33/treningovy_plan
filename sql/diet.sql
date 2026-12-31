@@ -10,6 +10,9 @@
 --  je `user_id`.
 --
 --  Skript je idempotentní (IF NOT EXISTS) – dá se pustit i víckrát.
+--
+--  Data z původní dietní DB (potraviny + aktivity uživatele 1) přenáší
+--  sql/diet_import.sql (idempotentní, pouští se až po téhle migraci).
 -- =============================================================
 
 SET NAMES utf8mb4;

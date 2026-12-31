@@ -1,5 +1,5 @@
 /**
- * Dieta – stránka jídelníčku (routa #/dieta, položka „Dieta“ v navbaru).
+ * Dieta – stránka jídelníčku (routa #/dieta, položka „Příjem/výdej“ v navbaru).
  *
  * Integrace původní aplikace „Hubnu!“ (_DIETA): příjem / výdej / váha, Přehled
  * (grafy po dnech, poměr, makra), Detail dne, Zápisy a Vývoj váhy. Data jsou
@@ -7,13 +7,14 @@
  * diet_weights), uživatel = přihlášený uživatel tréninkového deníku.
  *
  * Zadávání (příjem / výdej / váha) je v modalu #dietEntryModal (modals/diet.js,
- * tlačítko „Přidat příjem/výdej“ v navbaru i v liště stránky), číselníky
- * potravin a aktivit v modalech #dietFoodModal / #dietActivityModal (dropdown
+ * tlačítko „Přidat příjem/výdej“ v hlavním navbaru), číselníky potravin
+ * a aktivit v modalech #dietFoodModal / #dietActivityModal (dropdown
  * „Nastavení“ v liště stránky).
  *
- * Modul zároveň nabízí sdílené vykreslení pro dashboard (Přehled po dnech,
- * Zápisy posledního týdne, text do buňky kalendáře „příjem/výdej (rozdíl)“),
- * aby se obě místa nepočítala každé po svém.
+ * Modul zároveň nabízí sdílené vykreslení pro dashboard (čtyři grafy v dietní
+ * sekci úplně dole – po dnech, poměr, složení, váha – a text do buňky
+ * kalendáře „kcal příjem/výdej (rozdíl)“), aby se obě místa nepočítala každé
+ * po svém.
  */
 const Diet = {
     /** Routa stránky. */
@@ -126,7 +127,6 @@ const Diet = {
             dayItems: document.getElementById('dietDayItems'),
             timeline: document.getElementById('dietTimeline'),
             timelineInfo: document.getElementById('dietTimelineInfo'),
-            btnEntry: document.getElementById('btnDietEntry'),
             btnFoods: document.getElementById('btnDietFoods'),
             btnActivities: document.getElementById('btnDietActivities')
         };
@@ -136,14 +136,6 @@ const Diet = {
     bind() {
         const els = this.els;
         const root = els.root;
-
-        if (els.btnEntry) {
-            els.btnEntry.addEventListener('click', () => {
-                if (typeof DietEntryModal !== 'undefined') {
-                    DietEntryModal.open();
-                }
-            });
-        }
 
         if (els.btnFoods) {
             els.btnFoods.addEventListener('click', () => {
@@ -468,8 +460,8 @@ const Diet = {
     },
 
     /**
-     * Text do buňky kalendáře: „příjem/výdej (rozdíl)“ – jen čísla, např.
-     * „1650/1900 (+250)“ (rozdíl = příjem − výdej).
+     * Text do buňky kalendáře: „kcal příjem/výdej (rozdíl)“, např.
+     * „kcal 1650/1900 (+250)“ (rozdíl = příjem − výdej).
      */
     cellText(day) {
         const d = day || {};
@@ -478,7 +470,7 @@ const Diet = {
         const balance = income - expense;
         const sign = balance > 0 ? '+' : (balance < 0 ? '-' : '');
 
-        return income + '/' + expense + ' (' + sign + Math.abs(balance) + ')';
+        return 'kcal ' + income + '/' + expense + ' (' + sign + Math.abs(balance) + ')';
     },
 
     /**
@@ -572,12 +564,11 @@ const Diet = {
         });
     },
 
-    /** Graf „Příjem a výdej – poměr“ (koláč) + popisek pod ním. */
-    renderRatio(ratio) {
+    /** Graf „Příjem a výdej – poměr“ (koláč) do kontejneru `id`. */
+    renderRatioChart(id, ratio) {
         const r = ratio || { income: 0, expense: 0 };
-        const total = Number(r.income || 0) + Number(r.expense || 0);
 
-        this.chart('dietChartRatio', {
+        return this.chart(id, {
             chart: { type: 'pie' },
             tooltip: { pointFormat: '<b>{point.y}</b> kcal ({point.percentage:.1f} %)' },
             plotOptions: {
@@ -599,16 +590,10 @@ const Diet = {
                 ]
             }]
         });
-
-        if (this.els && this.els.ratioText) {
-            this.els.ratioText.textContent = total > 0
-                ? 'Příjem ' + this.fmtKcal(r.income) + ' · výdej ' + this.fmtKcal(r.expense)
-                : 'Žádná data.';
-        }
     },
 
     /** Graf „Příjem podle složení (g)“ – skládané sloupce maker. */
-    renderMacros(days) {
+    renderMacrosChart(id, days) {
         const categories = [];
         const protein = [];
         const carbs = [];
@@ -625,7 +610,7 @@ const Diet = {
             fatty.push(Number(d.fatty) || 0);
         });
 
-        this.chart('dietChartMacros', {
+        this.chart(id, {
             chart: { type: 'column' },
             xAxis: { categories: categories },
             yAxis: { title: { text: 'g' }, min: 0 },
@@ -644,8 +629,8 @@ const Diet = {
         });
     },
 
-    /** Graf „Vývoj váhy“ (křivka + cíl). */
-    renderWeight(points, targets) {
+    /** Graf „Váha“ / „Vývoj váhy“ (křivka + cíl) do kontejneru `id`. */
+    renderWeightChart(id, points, targets) {
         const categories = [];
         const values = [];
         const list = Array.isArray(points) ? points : [];
@@ -664,7 +649,7 @@ const Diet = {
             label: { text: 'cíl ' + this.fmtNum(target) + ' kg', style: { color: '#fd7e14', fontSize: '11px' } }
         }] : [];
 
-        this.chart('dietChartWeight', {
+        this.chart(id, {
             chart: { type: 'spline' },
             xAxis: { categories: categories },
             yAxis: { title: { text: 'kg' }, plotLines: plotLines, allowDecimals: true },
@@ -711,9 +696,18 @@ const Diet = {
         }
 
         this.renderBalanceChart('dietChartBalance', (data && data.days) || [], { dailyTarget: targets.daily });
-        this.renderRatio(data && data.ratio);
-        this.renderMacros((data && data.days) || []);
-        this.renderWeight((data && data.weight) || [], targets);
+        this.renderRatioChart('dietChartRatio', data && data.ratio);
+        this.renderMacrosChart('dietChartMacros', (data && data.days) || []);
+        this.renderWeightChart('dietChartWeight', (data && data.weight) || [], targets);
+
+        if (els.ratioText) {
+            const ratio = (data && data.ratio) || { income: 0, expense: 0 };
+            const total = Number(ratio.income || 0) + Number(ratio.expense || 0);
+
+            els.ratioText.textContent = total > 0
+                ? 'Příjem ' + this.fmtKcal(ratio.income) + ' · výdej ' + this.fmtKcal(ratio.expense)
+                : 'Žádná data.';
+        }
     },
 
     /** Detail dne – seznam položek, součty a koláč podle složení. */
