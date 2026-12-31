@@ -82,6 +82,7 @@ $hrZoneLabel = static function (array $band, int $index): string {
     <link rel="stylesheet" href="<?= $asset('/assets/css/dashboard.css') ?>">
     <!-- dieta (routa #/dieta + dietní sekce dashboardu) -->
     <link rel="stylesheet" href="<?= $asset('/assets/css/diet.css') ?>">
+	<link rel="icon" href="/favicons/favicon.ico" sizes="any">
 	<link rel="apple-touch-icon" sizes="180x180" href="/favicons/apple-touch-icon.png">
 	<link rel="icon" type="image/png" sizes="32x32" href="/favicons/favicon-32x32.png">
 	<link rel="icon" type="image/png" sizes="16x16" href="/favicons/favicon-16x16.png">
@@ -360,7 +361,7 @@ $hrZoneLabel = static function (array $band, int $index): string {
         </section>
 
         <!--
-            Statistiky pod kalendářem (návrh _Design/graf.html) – plní DashStats
+            Statistiky pod kalendářem – plní DashStats
             v assets/js/dashboard.js, data počítá GET /api/dashboard_stats.php:
               - nadpis = jeden řádek „Prosinec: 1. 12. – 31. 12. (k 27. 12. · 34
                 aktivit · 15 aktivních dnů)“, filtry plánu a sportu,

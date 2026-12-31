@@ -1,7 +1,7 @@
 /**
  * Dashboard (routa #/dashboard v index.php) – „Přehled: plán + GPX“.
  *
- * Vizuální styl podle návrhu v _Design (lišta s aktuálním plánem a souhrny,
+ * Vizuální styl dashboardu (lišta s aktuálním plánem a souhrny,
  * inspektor dne, měsíční mřížka s dvojími daty: plán + GPX). Bootstrap drží
  * modaly, dropdowny a formuláře, tenhle soubor je jen vrstva pro dashboard –
  * všechny třídy mají prefix `dash-`, takže se s app.css (kalendář plánů,
@@ -776,7 +776,7 @@
 
 
 /* ==========================================================================
-   Statistiky: Plán vs. GPX (sekce pod kalendářem, návrh _Design/graf.html)
+   Statistiky: Plán vs. GPX (sekce pod kalendářem)
    ========================================================================== */
 
 .dash-stats {

@@ -36,6 +36,8 @@ header('Cache-Control: no-store, no-cache, must-revalidate');
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>Přihlášení – Tréninkové plány</title>
 
+    <link rel="icon" href="/favicons/favicon.ico" sizes="any">
+    <link rel="icon" type="image/png" sizes="32x32" href="/favicons/favicon-32x32.png">
     <link rel="stylesheet" href="<?= asset_url('/vendor/bootstrap/css/bootstrap.min.css') ?>">
     <link rel="stylesheet" href="<?= asset_url('/vendor/bootstrap-icons/bootstrap-icons.css') ?>">
     <link rel="stylesheet" href="<?= asset_url('/assets/css/app.css') ?>">

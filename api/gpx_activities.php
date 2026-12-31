@@ -600,7 +600,7 @@ function save_activity_points(int $activityId, array $points): void
         }
 
         throw new RuntimeException(
-            'Tabulka gpx_activity_points chybí – spusť sql/gpx_activity_points.sql.',
+            'Tabulka gpx_activity_points chybí – v databázi chybí migrace bodů tras.',
             0,
             $e
         );

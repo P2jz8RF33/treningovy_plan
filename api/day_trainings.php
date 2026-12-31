@@ -27,7 +27,7 @@
  *                                  s tím se nastaví i completed_at
  * DELETE ?id=N                 ... soft delete (is_deleted = 1)
  *
- * Série (series_id) se tady neřeší – patří do /api/series.php (fáze 14).
+ * Série (series_id) se tady neřeší – patří do /api/day_training_series.php (fáze 14).
  * Vše je vázané na current_user_id(), cizí trénink nelze číst ani měnit.
  */
 
@@ -113,7 +113,7 @@ switch ($method) {
         json_err('Neznámá akce.', 400);
 
     // -------------------------------------------------------------
-    // DELETE – soft delete (sérii řeší až /api/series.php, fáze 14)
+    // DELETE – soft delete (sérii řeší až /api/day_training_series.php, fáze 14)
     // -------------------------------------------------------------
     case 'DELETE':
         check_csrf();

@@ -1732,7 +1732,7 @@ const Dashboard = {
  * DashStats – sekce „Statistiky: Plán vs. GPX“ pod kalendářem dashboardu.
  *
  * Všechna čísla počítá server (GET /api/dashboard_stats.php?plan_id=&sport_id=);
- * modul jen kreslí podle návrhu _Design/graf.html:
+ * modul jen kreslí z odpovědi API:
  *   - hlavička s rozsahem období + filtr plánu a sportu,
  *   - 4 KPI karty (vzdálenost GPX vs. plán, úspěšnost plánu, čas a aktivity
  *     GPX, tepy/stoupání/energie),
