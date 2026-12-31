@@ -93,7 +93,7 @@ $hrZoneLabel = static function (array $band, int $index): string {
 <!--
     Hlavní navbar (přepracování UI):
       vlevo     značka (logo + název „Tréninkové plány“) – klik = dashboard
-      za ní     odkaz „Dashboard“ (výchozí pohled #/dashboard), „Dieta“
+      za ní     odkaz „Dashboard“ (výchozí pohled #/dashboard), „Příjem/výdej“
                 (#/dieta, jídelníček) a dva dropdowny –
                 „Tréninkové plány | Knihovna | Statistiky“ a
                 „GPX data | Statistiky GPX“ (dřív jeden dropdown Zobrazení)
@@ -137,9 +137,9 @@ $hrZoneLabel = static function (array $band, int $index): string {
                 <!-- b) dieta – jídelníček (příjem / výdej / váha) -->
                 <li class="nav-item">
                     <a class="btn btn-sm btn-light nav-icon-btn" id="navDietLink"
-                       href="#/dieta" data-route="#/dieta" title="Dieta (příjem, výdej, váha)">
+                       href="#/dieta" data-route="#/dieta" title="Příjem/výdej (jídelníček, váha)">
                         <i class="bi bi-egg-fried" aria-hidden="true"></i>
-                        <span class="d-none d-lg-inline ms-1">Dieta</span>
+                        <span class="d-none d-lg-inline ms-1">Příjem/výdej</span>
                     </a>
                 </li>
 
@@ -330,33 +330,6 @@ $hrZoneLabel = static function (array $band, int $index): string {
             </div>
         </section>
 
-        <!--
-            Dieta (pod mapou dne): Přehled příjmu a výdeje po dnech (sloupce +
-            bilance, sleduje zobrazený měsíc kalendáře) a Zápisy posledního
-            týdne. Plní Dashboard.renderDiet() z GET /api/diet.php?action=dashboard;
-            sdílené vykreslení je v views/diet.js (Diet.renderBalanceChart,
-            Diet.buildTimeline).
-        -->
-        <section class="dash-stats dash-diet" id="dashDiet" aria-labelledby="dashDietTitle">
-            <div class="dash-stats-row">
-                <article class="dash-stats-card dash-stats-progress-card">
-                    <div class="dash-stats-card-head">
-                        <h3 id="dashDietTitle">Dieta – příjem a výdej po dnech</h3>
-                        <span class="dash-stats-mono" id="dashDietTotal"></span>
-                    </div>
-                    <div id="dashDietBalanceChart" class="dash-stats-chart" style="height:260px"></div>
-                    <p class="dash-stats-placeholder d-none" id="dashDietBalanceEmpty">Zatím žádné dietní zápisy.</p>
-                </article>
-                <article class="dash-stats-card dash-stats-share-card">
-                    <div class="dash-stats-card-head">
-                        <h3>Zápisy</h3>
-                        <span class="dash-stats-mono" id="dashDietTimelineInfo"></span>
-                    </div>
-                    <div class="dash-diet-timeline" id="dashDietTimeline"></div>
-                </article>
-            </div>
-        </section>
-
         <!-- měsíční mřížka se dvojími daty (plán + GPX) -->
         <section class="dash-calendar" id="dashCalendar">
             <div class="dash-cal-head">
@@ -499,6 +472,67 @@ $hrZoneLabel = static function (array $band, int $index): string {
             </article>
         </section>
 
+        <!--
+            Dieta (úplně dole, pod mapou): nadpis „Dieta“ s barevnými štítky
+            (příjem / výdej / poměr / váha) a čtyři grafy z #/dieta – Příjem
+            a výdej po dnech, Příjem a výdej poměr, Příjem podle složení
+            a Váha. Všechny grafy mají rozsah podle aktuálního tréninkového
+            plánu (od–do). Plní Dashboard.renderDiet() z
+            GET /api/diet.php?action=dashboard&month=&from=&to=; grafy kreslí
+            sdílené metody z views/diet.js (Diet.renderBalanceChart, …).
+        -->
+        <section class="dash-stats dash-diet" id="dashDiet" aria-labelledby="dashDietTitle">
+            <div class="dash-diet-head">
+                <h2 id="dashDietTitle">Dieta</h2>
+                <div class="dash-diet-chips">
+                    <span class="badge text-bg-primary" title="Příjem v období plánu">
+                        <i class="bi bi-arrow-down-circle"></i> Příjem <span id="dashDietChipIncome">0</span> kcal
+                    </span>
+                    <span class="badge text-bg-success" title="Výdej v období plánu">
+                        <i class="bi bi-arrow-up-circle"></i> Výdej <span id="dashDietChipExpense">0</span> kcal
+                    </span>
+                    <span class="badge text-bg-warning" title="Poměr příjmu a výdeje v období plánu">
+                        <i class="bi bi-pie-chart"></i> Poměr <span id="dashDietChipRatio">–</span>
+                    </span>
+                    <span class="badge text-bg-info" title="Poslední vážení v období plánu">
+                        <i class="bi bi-speedometer2"></i> Váha <span id="dashDietChipWeight">–</span>
+                    </span>
+                </div>
+                <span class="dash-stats-mono ms-auto" id="dashDietRange"></span>
+            </div>
+
+            <p class="dash-stats-placeholder d-none" id="dashDietEmpty">
+                V tomto období nejsou žádné dietní zápisy.
+            </p>
+
+            <div class="dash-stats-row" id="dashDietCharts">
+                <article class="dash-stats-card dash-stats-progress-card">
+                    <div class="dash-stats-card-head">
+                        <h3>Příjem a výdej <span class="dash-diet-sub">po dnech</span></h3>
+                    </div>
+                    <div id="dashDietBalanceChart" class="dash-stats-chart" style="height:280px"></div>
+                </article>
+                <article class="dash-stats-card dash-stats-share-card">
+                    <div class="dash-stats-card-head">
+                        <h3>Příjem a výdej <span class="dash-diet-sub">poměr</span></h3>
+                    </div>
+                    <div id="dashDietRatioChart" class="dash-stats-chart" style="height:280px"></div>
+                </article>
+                <article class="dash-stats-card dash-stats-progress-card">
+                    <div class="dash-stats-card-head">
+                        <h3>Příjem <span class="dash-diet-sub">podle složení (g)</span></h3>
+                    </div>
+                    <div id="dashDietMacrosChart" class="dash-stats-chart" style="height:280px"></div>
+                </article>
+                <article class="dash-stats-card dash-stats-share-card">
+                    <div class="dash-stats-card-head">
+                        <h3>Váha <span class="dash-diet-sub">kg</span></h3>
+                    </div>
+                    <div id="dashDietWeightChart" class="dash-stats-chart" style="height:280px"></div>
+                </article>
+            </div>
+        </section>
+
     </div>
 
     <!--
@@ -506,8 +540,9 @@ $hrZoneLabel = static function (array $band, int $index): string {
         z _DIETA). Markup drží index.php, plní ho assets/js/views/diet.js;
         data jsou z /api/diet.php (diet_foods, diet_activities, diet_entries,
         diet_weights). Zadávání (příjem / výdej / váha) je v modalu
-        #dietEntryModal (tlačítko „Přidat příjem/výdej“ v navbaru i v liště),
-        číselníky potravin a aktivit v modalech z dropdownu „Nastavení“.
+        #dietEntryModal – otevírá ho tlačítko „Přidat příjem/výdej“ v hlavním
+        navbaru; číselníky potravin a aktivit jsou v modalech z dropdownu
+        „Nastavení“ v liště stránky.
     -->
     <div id="view-diet" style="display:none">
 
@@ -517,9 +552,6 @@ $hrZoneLabel = static function (array $band, int $index): string {
                     <span class="h5 mb-0" id="dietToolbarTitle">Dieta</span>
                 </div>
                 <div class="d-flex align-items-center gap-2">
-                    <button type="button" class="btn btn-sm btn-primary" id="btnDietEntry" title="Přidat příjem/výdej">
-                        <i class="bi bi-plus-lg"></i> Přidat příjem/výdej
-                    </button>
                     <div class="dropdown">
                         <button type="button" id="dietSettingsBtn"
                                 class="btn btn-sm btn-light nav-icon-btn dropdown-toggle"

@@ -12,8 +12,9 @@
  *        GET /api/day_trainings.php?plan_id=N   (tréninky plánu včetně items)
  *        GET /api/plan_days.php?plan_id=N       (id dnů plánu – i prázdných)
  *        GET /api/gpx_activities.php?month=RRRR-MM&points=1 (aktivity + body tras)
- *        GET /api/diet.php?action=dashboard&month=RRRR-MM (dieta – součty po
- *            dnech měsíce, souhrn a zápisy posledního týdne; nepovinné –
+ *        GET /api/diet.php?action=dashboard&month=RRRR-MM&from=&to= (dieta –
+ *            součty po dnech měsíce pro mřížku a statistiky za rozsah
+ *            aktuálního plánu pro čtyři grafy úplně dole; nepovinné –
  *            když dieta selže, dashboard jede dál bez dietní sekce)
  *   3. Měsíční mřížka se dvojími daty (plán + GPX): barva buňky podle stavu dne
  *      (zelená = splněno, žlutá = částečně, červená = nesplněno, bílá =
@@ -113,12 +114,14 @@ const Dashboard = {
             today: document.getElementById('dashToday'),
             grid: document.getElementById('dashGrid'),
 
-            // dietní sekce pod mapou dne (Přehled + Zápisy)
-            dietTotal: document.getElementById('dashDietTotal'),
-            dietChart: document.getElementById('dashDietBalanceChart'),
-            dietEmpty: document.getElementById('dashDietBalanceEmpty'),
-            dietTimeline: document.getElementById('dashDietTimeline'),
-            dietTimelineInfo: document.getElementById('dashDietTimelineInfo')
+            // dietní sekce úplně dole (nadpis + štítky + čtyři grafy)
+            dietChipIncome: document.getElementById('dashDietChipIncome'),
+            dietChipExpense: document.getElementById('dashDietChipExpense'),
+            dietChipRatio: document.getElementById('dashDietChipRatio'),
+            dietChipWeight: document.getElementById('dashDietChipWeight'),
+            dietRange: document.getElementById('dashDietRange'),
+            dietEmpty: document.getElementById('dashDietEmpty'),
+            dietCharts: document.getElementById('dashDietCharts')
         };
 
         const now = new Date();
@@ -240,6 +243,7 @@ const Dashboard = {
         const seq = ++this.state.seq;
         const plan = this.currentPlan();
         const planId = plan ? Number(plan.id) : null;
+        const dietRange = this.dietRange(plan);
 
         this.state.loading = true;
 
@@ -255,7 +259,12 @@ const Dashboard = {
                 planId ? Api.get('/api/day_trainings.php', { plan_id: planId }) : Promise.resolve([]),
                 planId ? Api.get('/api/plan_days.php', { plan_id: planId }) : Promise.resolve([]),
                 // dieta není kritická – když selže (např. chybí migrace), dashboard jede dál
-                Api.get('/api/diet.php', { action: 'dashboard', month: this.monthKey() }).catch(() => null)
+                Api.get('/api/diet.php', {
+                    action: 'dashboard',
+                    month: this.monthKey(),
+                    from: dietRange.from,
+                    to: dietRange.to
+                }).catch(() => null)
             ]);
 
             gpxRows = Array.isArray(results[0]) ? results[0] : [];
@@ -345,58 +354,105 @@ const Dashboard = {
     },
 
     /**
-     * Dietní sekce pod mapou dne: Přehled příjmu a výdeje po dnech (graf
-     * zobrazeného měsíce) a Zápisy posledního týdne. Vykreslení sdílí
-     * s modulem Diet (views/diet.js), takže vzhled je stejný jako na stránce
-     * Dieta; chybějící data (nebo prázdný měsíc) = placeholder místo grafu.
+     * Rozsah dat pro dietní grafy na dashboardu: období aktuálního
+     * tréninkového plánu (date_from – date_to). Bez platného plánu se vezme
+     * zobrazený měsíc kalendáře (první až poslední den), aby sekce nebyla
+     * prázdná.
+     *
+     * @returns {{from: string, to: string}}
+     */
+    dietRange(plan) {
+        const from = plan ? String(plan.date_from || '').slice(0, 10) : '';
+        const to = plan ? String(plan.date_to || '').slice(0, 10) : '';
+        const valid = /^\d{4}-\d{2}-\d{2}$/.test(from)
+            && /^\d{4}-\d{2}-\d{2}$/.test(to)
+            && from <= to;
+
+        if (valid) {
+            return { from: from, to: to };
+        }
+
+        const lastDay = new Date(this.state.year, this.state.month + 1, 0).getDate();
+
+        return {
+            from: this.isoOf(this.state.year, this.state.month, 1),
+            to: this.isoOf(this.state.year, this.state.month, lastDay)
+        };
+    },
+
+    /**
+     * Dietní sekce úplně dole (pod mapou): nadpis „Dieta“ s barevnými štítky
+     * (příjem / výdej / poměr / váha) a čtyři grafy – Příjem a výdej po dnech,
+     * Příjem a výdej poměr, Příjem podle složení a Váha. Data i rozsah
+     * (aktuální tréninkový plán od–do) dodává API ve `state.diet.stats`;
+     * grafy kreslí sdílené metody z views/diet.js. Bez dat = placeholder.
      */
     renderDiet() {
         const els = this.els;
 
-        if (!els || !els.dietChart || typeof Diet === 'undefined') {
+        if (!els || !els.dietCharts || typeof Diet === 'undefined') {
             return null;
         }
 
         const diet = this.state.diet || null;
-        const days = (diet && Array.isArray(diet.days)) ? diet.days : [];
-        const summary = (diet && diet.summary) || null;
-        const timeline = (diet && diet.timeline) || null;
-        const hasDays = days.length > 0;
+        const stats = (diet && diet.stats) || null;
+        const days = (stats && Array.isArray(stats.days)) ? stats.days : [];
+        const weights = (stats && Array.isArray(stats.weight)) ? stats.weight : [];
+        const targets = (stats && stats.targets) || {};
+        const hasData = days.length > 0 || weights.length > 0;
 
-        els.dietChart.classList.toggle('d-none', !hasDays);
+        els.dietCharts.classList.toggle('d-none', !hasData);
 
         if (els.dietEmpty) {
-            els.dietEmpty.classList.toggle('d-none', hasDays);
+            els.dietEmpty.classList.toggle('d-none', hasData);
         }
 
-        if (els.dietTotal) {
-            els.dietTotal.textContent = summary && (summary.income || summary.expense)
-                ? 'příjem ' + Diet.fmtKcal(summary.income) + ' · výdej ' + Diet.fmtKcal(summary.expense)
+        this.renderDietChips(stats, hasData);
+
+        if (els.dietRange) {
+            els.dietRange.textContent = diet && diet.range
+                ? Ui.fmtDate(diet.range.from) + ' – ' + Ui.fmtDate(diet.range.to)
                 : '';
         }
 
-        if (hasDays) {
-            Diet.renderBalanceChart('dashDietBalanceChart', days, { dailyTarget: 0 });
+        if (hasData) {
+            Diet.renderBalanceChart('dashDietBalanceChart', days, { dailyTarget: targets.daily });
+            Diet.renderRatioChart('dashDietRatioChart', stats.ratio);
+            Diet.renderMacrosChart('dashDietMacrosChart', days);
+            Diet.renderWeightChart('dashDietWeightChart', weights, targets);
         }
 
-        if (els.dietTimeline) {
-            const items = timeline && Array.isArray(timeline.items) ? timeline.items : [];
-            const tDays = timeline && Array.isArray(timeline.days) && timeline.days.length
-                ? timeline.days
-                : [Ui.isoDate(new Date())];
-            const today = tDays[tDays.length - 1];
+        return els.dietCharts;
+    },
 
-            els.dietTimeline.textContent = '';
-            els.dietTimeline.appendChild(Diet.buildTimeline(timeline || {}, { deletable: false }));
+    /** Barevné štítky v nadpisu dietní sekce (součty za období plánu). */
+    renderDietChips(stats, hasData) {
+        const els = this.els;
+        const summary = (stats && stats.summary) || { income: 0, expense: 0, balance: 0 };
+        const weights = (stats && Array.isArray(stats.weight)) ? stats.weight : [];
+        const income = Number(summary.income) || 0;
+        const expense = Number(summary.expense) || 0;
+        const total = income + expense;
 
-            if (els.dietTimelineInfo) {
-                els.dietTimelineInfo.textContent = (tDays.length > 1
-                    ? Diet.shortDate(tDays[0]) + ' – ' + Diet.shortDate(today)
-                    : Diet.shortDate(today)) + ' · ' + Diet.fmtNum(items.length) + ' zápisů';
-            }
+        if (els.dietChipIncome) {
+            els.dietChipIncome.textContent = hasData ? Diet.fmtNum(income) : '0';
         }
 
-        return els.dietChart;
+        if (els.dietChipExpense) {
+            els.dietChipExpense.textContent = hasData ? Diet.fmtNum(expense) : '0';
+        }
+
+        if (els.dietChipRatio) {
+            els.dietChipRatio.textContent = hasData && total > 0
+                ? Math.round((income / total) * 100) + ' / ' + Math.round((expense / total) * 100) + ' %'
+                : '–';
+        }
+
+        if (els.dietChipWeight) {
+            const last = weights.length ? weights[weights.length - 1] : null;
+
+            els.dietChipWeight.textContent = last ? Diet.fmtNum(last.kg, 1) + ' kg' : '–';
+        }
     },
 
     /** Tréninky plánu -> mapa „YYYY-MM-DD“ -> pole tréninků. */

@@ -80,7 +80,12 @@ switch ($action) {
         break;
 
     case 'dashboard':
-        json_ok(diet_dashboard_payload($userId, diet_month($_GET['month'] ?? null)));
+        json_ok(diet_dashboard_payload(
+            $userId,
+            diet_month($_GET['month'] ?? null),
+            diet_optional_date($_GET['from'] ?? null, 'Datum od'),
+            diet_optional_date($_GET['to'] ?? null, 'Datum do')
+        ));
         break;
 }
 
@@ -487,7 +492,7 @@ function diet_today_totals(int $userId): array
 }
 
 /** Podklad pro graf Vývoj váhy (jeden záznam na den) + poslední vážení. */
-function diet_weight_data(int $userId, ?string $fromDate): array
+function diet_weight_data(int $userId, ?string $fromDate, ?string $toDate = null): array
 {
     $sql    = 'SELECT weighed_on AS d, weight_kg FROM diet_weights WHERE user_id = ?';
     $params = [$userId];
@@ -495,6 +500,11 @@ function diet_weight_data(int $userId, ?string $fromDate): array
     if ($fromDate !== null) {
         $sql     .= ' AND weighed_on >= ?';
         $params[] = $fromDate;
+    }
+
+    if ($toDate !== null) {
+        $sql     .= ' AND weighed_on <= ?';
+        $params[] = $toDate;
     }
 
     $sql .= ' ORDER BY weighed_on ASC, id ASC';
@@ -712,14 +722,62 @@ function diet_month_payload(int $userId, string $month): array
 }
 
 /**
- * Podklad pro dashboard: součty po dnech zobrazeného měsíce (mřížka +
- * Přehled) a zápisy posledního týdne (Zápisy).
+ * Statistiky za vlastní rozsah dat (od–do, včetně) – pro čtyři grafy v dietní
+ * sekci dashboardu, kde je rozsah daný aktuálním tréninkovým plánem.
  */
-function diet_dashboard_payload(int $userId, string $month): array
+function diet_range_stats(int $userId, string $fromDate, string $toDate): array
+{
+    $days = diet_day_totals(
+        $userId,
+        $fromDate . ' 00:00:00',
+        date('Y-m-d 00:00:00', strtotime($toDate . ' +1 day'))
+    );
+
+    $sumIncome  = 0;
+    $sumExpense = 0;
+
+    foreach ($days as $d) {
+        $sumIncome  += $d['income'];
+        $sumExpense += $d['expense'];
+    }
+
+    $weights = diet_weight_data($userId, $fromDate, $toDate);
+
+    return [
+        'from'    => $fromDate,
+        'to'      => $toDate,
+        'days'    => $days,
+        'weight'  => $weights['weight'],
+        'ratio'   => ['income' => $sumIncome, 'expense' => $sumExpense],
+        'summary' => [
+            'income'  => $sumIncome,
+            'expense' => $sumExpense,
+            'balance' => $sumIncome - $sumExpense,
+        ],
+        'targets' => ['daily' => DIET_DAILY_TARGET, 'weight' => DIET_WEIGHT_TARGET],
+    ];
+}
+
+/**
+ * Podklad pro dashboard: součty po dnech zobrazeného měsíce (mřížka
+ * kalendáře – „kcal příjem/výdej (rozdíl)“ v buňce dne) a statistiky za
+ * rozsah aktuálního plánu (čtyři grafy v dietní sekci úplně dole).
+ * Rozsah from/to je nepovinný – bez něj jsou statistiky null.
+ */
+function diet_dashboard_payload(int $userId, string $month, ?string $fromDate = null, ?string $toDate = null): array
 {
     $payload = diet_month_payload($userId, $month);
 
-    $payload['timeline'] = diet_timeline($userId, 'week');
+    if (($fromDate === null) !== ($toDate === null)) {
+        json_err('Zadej oba parametry from i to (RRRR-MM-DD).', 400);
+    }
+
+    if ($fromDate !== null && $toDate !== null && $fromDate > $toDate) {
+        json_err('Datum od musí být menší nebo rovno datu do.', 400);
+    }
+
+    $payload['range'] = $fromDate === null ? null : ['from' => $fromDate, 'to' => $toDate];
+    $payload['stats'] = $fromDate === null ? null : diet_range_stats($userId, $fromDate, $toDate);
 
     return $payload;
 }
@@ -785,6 +843,23 @@ function diet_date($value): string
     if (preg_match('/^(\d{4})-(\d{2})-(\d{2})$/', $raw, $m) !== 1
         || !checkdate((int) $m[2], (int) $m[3], (int) $m[1])) {
         json_err('Datum musí být platné datum ve formátu RRRR-MM-DD.', 400);
+    }
+
+    return $raw;
+}
+
+/** Nepovinné datum RRRR-MM-DD (prázdné = null); neplatné = 400. */
+function diet_optional_date($value, string $label): ?string
+{
+    if ($value === null || $value === '') {
+        return null;
+    }
+
+    $raw = is_scalar($value) ? trim((string) $value) : '';
+
+    if (preg_match('/^(\d{4})-(\d{2})-(\d{2})$/', $raw, $m) !== 1
+        || !checkdate((int) $m[2], (int) $m[3], (int) $m[1])) {
+        json_err($label . ' musí být platné datum ve formátu RRRR-MM-DD.', 400);
     }
 
     return $raw;

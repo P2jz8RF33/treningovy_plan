@@ -4,8 +4,8 @@
  * #/kalendar, #/treninky, #/stats, #/gpx_data, #/gpx_stats
  *
  * Navbar (přepracováno) má vlevo značku (klik = dashboard), za ní odkaz
- * „Dashboard“, „Dietu“ a dva dropdowny – plánování (Tréninkové plány /
- * Knihovna / Statistiky) a GPX (GPX data / Statistiky GPX) – a vpravo
+ * „Dashboard“, „Příjem/výdej“ (dieta) a dva dropdowny – plánování (Tréninkové
+ * plány / Knihovna / Statistiky) a GPX (GPX data / Statistiky GPX) – a vpravo
  * „Přidat GPX“ + „Přidat příjem/výdej“ (dieta) a menu uživatele.
  * Výběr aktuálního plánu a Akce plánu jsou ve vlastní liště
  * kalendáře (#calendarToolbar v index.php); dashboard má svou lištu
@@ -64,7 +64,7 @@ const App = {
      */
     viewMeta: {
         '#/dashboard': { label: 'Dashboard', icon: 'bi-speedometer2', group: null },
-        '#/dieta': { label: 'Dieta', icon: 'bi-egg-fried', group: null },
+        '#/dieta': { label: 'Příjem/výdej', icon: 'bi-egg-fried', group: null },
         '#/kalendar': { label: 'Tréninkové plány', icon: 'bi-calendar3', group: 'plans' },
         '#/treninky': { label: 'Knihovna', icon: 'bi-collection', group: 'plans' },
         '#/stats': { label: 'Statistiky', icon: 'bi-bar-chart-line', group: 'plans' },

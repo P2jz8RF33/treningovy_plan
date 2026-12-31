@@ -106,25 +106,43 @@
     opacity: .4;
 }
 
-/* ---------------- dashboard: Zápisy posledního týdne ---------------- */
+/* ---------------- dashboard: dietní sekce úplně dole ---------------- */
 
-.dash-diet-timeline {
-    overflow-x: auto;
-    padding-bottom: .25rem;
+.dash-diet-head {
+    background: var(--dash-surface-lowest);
+    border: 1px solid var(--dash-outline-variant);
+    border-radius: var(--dash-radius);
+    padding: 12px 16px;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 10px 16px;
 }
 
-.dash-diet-timeline .diet-timeline-row {
-    width: max-content;
-    min-width: 100%;
+.dash-diet-head h2 {
+    margin: 0;
+    font-size: 1.15rem;
+    font-weight: 700;
+    color: var(--dash-on-surface);
+    font-variant-numeric: tabular-nums;
 }
 
-.dash-diet-timeline .diet-day-box {
-    flex: 0 0 150px;
-    min-width: 150px;
+.dash-diet-chips {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
 }
 
-.dash-diet-timeline .diet-day-list {
-    max-height: 220px;
+.dash-diet-chips .badge {
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+}
+
+.dash-diet-sub {
+    font-size: .78rem;
+    font-weight: 500;
+    color: var(--dash-on-surface-variant, #6c757d);
 }
 
 @media (max-width: 575.98px) {
