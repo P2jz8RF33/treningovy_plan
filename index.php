@@ -1,5 +1,5 @@
 <?php
-/**
+/**  
  * SPA entry – HTML shell.
  * Views (kalendář / knihovna / statistiky) si renderuje JS, tady je jen kostra.
  */
