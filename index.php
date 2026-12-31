@@ -80,6 +80,8 @@ $hrZoneLabel = static function (array $band, int $index): string {
     <link rel="stylesheet" href="<?= $asset('/assets/css/app.css') ?>">
     <!-- vzhled dashboardu (výchozí routa #/dashboard, prefix dash-) -->
     <link rel="stylesheet" href="<?= $asset('/assets/css/dashboard.css') ?>">
+    <!-- dieta (routa #/dieta + dietní sekce dashboardu) -->
+    <link rel="stylesheet" href="<?= $asset('/assets/css/diet.css') ?>">
 	<link rel="apple-touch-icon" sizes="180x180" href="/favicons/apple-touch-icon.png">
 	<link rel="icon" type="image/png" sizes="32x32" href="/favicons/favicon-32x32.png">
 	<link rel="icon" type="image/png" sizes="16x16" href="/favicons/favicon-16x16.png">
@@ -130,7 +132,16 @@ $hrZoneLabel = static function (array $band, int $index): string {
                     </a>
                 </li>
 
-                <!-- b) plánování: kalendář / knihovna / statistiky -->
+                <!-- b) dieta – jídelníček (příjem / výdej / váha) -->
+                <li class="nav-item">
+                    <a class="btn btn-sm btn-light nav-icon-btn" id="navDietLink"
+                       href="#/dieta" data-route="#/dieta" title="Dieta (příjem, výdej, váha)">
+                        <i class="bi bi-egg-fried" aria-hidden="true"></i>
+                        <span class="d-none d-lg-inline ms-1">Dieta</span>
+                    </a>
+                </li>
+
+                <!-- c) plánování: kalendář / knihovna / statistiky -->
                 <li class="nav-item dropdown">
                     <button type="button" id="viewDropdownBtn"
                             class="btn btn-sm btn-light nav-icon-btn dropdown-toggle"
@@ -158,7 +169,7 @@ $hrZoneLabel = static function (array $band, int $index): string {
                     </ul>
                 </li>
 
-                <!-- c) GPX: data / statistiky -->
+                <!-- d) GPX: data / statistiky -->
                 <li class="nav-item dropdown">
                     <button type="button" id="gpxViewDropdownBtn"
                             class="btn btn-sm btn-light nav-icon-btn dropdown-toggle"
@@ -190,6 +201,12 @@ $hrZoneLabel = static function (array $band, int $index): string {
                 <button type="button" id="btnAddActivity"
                         class="btn btn-sm btn-primary px-2" title="Přidat GPX">
                     <span>Přidat GPX</span>
+                </button>
+
+                <!-- dieta: příjem / výdej / váha – otevírá modal #dietEntryModal -->
+                <button type="button" id="btnAddDietEntry"
+                        class="btn btn-sm btn-success px-2" title="Přidat příjem/výdej">
+                    <span>Přidat příjem/výdej</span>
                 </button>
 
                 <!-- uživatel + odhlášení (úplně vpravo) -->
@@ -308,6 +325,33 @@ $hrZoneLabel = static function (array $band, int $index): string {
                 <div class="dash-map-box">
                     <div id="dashDayMap" class="gpx-map dash-map" data-role="dash-day-map"></div>
                 </div>
+            </div>
+        </section>
+
+        <!--
+            Dieta (pod mapou dne): Přehled příjmu a výdeje po dnech (sloupce +
+            bilance, sleduje zobrazený měsíc kalendáře) a Zápisy posledního
+            týdne. Plní Dashboard.renderDiet() z GET /api/diet.php?action=dashboard;
+            sdílené vykreslení je v views/diet.js (Diet.renderBalanceChart,
+            Diet.buildTimeline).
+        -->
+        <section class="dash-stats dash-diet" id="dashDiet" aria-labelledby="dashDietTitle">
+            <div class="dash-stats-row">
+                <article class="dash-stats-card dash-stats-progress-card">
+                    <div class="dash-stats-card-head">
+                        <h3 id="dashDietTitle">Dieta – příjem a výdej po dnech</h3>
+                        <span class="dash-stats-mono" id="dashDietTotal"></span>
+                    </div>
+                    <div id="dashDietBalanceChart" class="dash-stats-chart" style="height:260px"></div>
+                    <p class="dash-stats-placeholder d-none" id="dashDietBalanceEmpty">Zatím žádné dietní zápisy.</p>
+                </article>
+                <article class="dash-stats-card dash-stats-share-card">
+                    <div class="dash-stats-card-head">
+                        <h3>Zápisy</h3>
+                        <span class="dash-stats-mono" id="dashDietTimelineInfo"></span>
+                    </div>
+                    <div class="dash-diet-timeline" id="dashDietTimeline"></div>
+                </article>
             </div>
         </section>
 
@@ -453,6 +497,168 @@ $hrZoneLabel = static function (array $band, int $index): string {
             </article>
         </section>
 
+    </div>
+
+    <!--
+        Dieta (routa #/dieta) – modul jídelníčku (původní aplikace „Hubnu!“
+        z _DIETA). Markup drží index.php, plní ho assets/js/views/diet.js;
+        data jsou z /api/diet.php (diet_foods, diet_activities, diet_entries,
+        diet_weights). Zadávání (příjem / výdej / váha) je v modalu
+        #dietEntryModal (tlačítko „Přidat příjem/výdej“ v navbaru i v liště),
+        číselníky potravin a aktivit v modalech z dropdownu „Nastavení“.
+    -->
+    <div id="view-diet" style="display:none">
+
+        <div class="card calendar-toolbar mb-3" id="dietToolbar">
+            <div class="card-body py-2 d-flex flex-wrap align-items-center justify-content-between gap-2">
+                <div class="d-flex align-items-center gap-2">
+                    <span class="h5 mb-0" id="dietToolbarTitle">Dieta</span>
+                </div>
+                <div class="d-flex align-items-center gap-2">
+                    <button type="button" class="btn btn-sm btn-primary" id="btnDietEntry" title="Přidat příjem/výdej">
+                        <i class="bi bi-plus-lg"></i> Přidat příjem/výdej
+                    </button>
+                    <div class="dropdown">
+                        <button type="button" id="dietSettingsBtn"
+                                class="btn btn-sm btn-light nav-icon-btn dropdown-toggle"
+                                data-bs-toggle="dropdown" aria-expanded="false" title="Nastavení">
+                            <i class="bi bi-gear"></i>
+                            <span class="ms-1">Nastavení</span>
+                        </button>
+                        <ul class="dropdown-menu dropdown-menu-end" id="dietSettingsMenu"
+                            aria-labelledby="dietSettingsBtn">
+                            <li>
+                                <button type="button" class="dropdown-item" id="btnDietFoods">
+                                    <i class="bi bi-egg-fried"></i>Jídlo
+                                </button>
+                            </li>
+                            <li>
+                                <button type="button" class="dropdown-item" id="btnDietActivities">
+                                    <i class="bi bi-person-walking"></i>Výdej
+                                </button>
+                            </li>
+                        </ul>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- dnešní souhrn (plní Diet.renderStats) -->
+        <div class="d-flex flex-wrap align-items-center gap-2 mb-3" id="dietTodayBar">
+            <span class="badge text-bg-primary" title="Příjem dnes">
+                <i class="bi bi-arrow-down-circle"></i> <span id="dietTodayIncome">0</span> kcal
+            </span>
+            <span class="badge text-bg-success" title="Výdej dnes">
+                <i class="bi bi-arrow-up-circle"></i> <span id="dietTodayExpense">0</span> kcal
+            </span>
+            <span class="badge text-bg-warning" title="Bilance dnes">
+                <i class="bi bi-plus-slash-minus"></i> <span id="dietTodayBalance">0</span> kcal
+            </span>
+            <span class="text-body-secondary small ms-1" id="dietLastWeight">–</span>
+        </div>
+
+        <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 my-3">
+            <h2 class="h5 mb-0">Přehled</h2>
+            <div class="btn-group" role="group" id="dietIntervalGroup">
+                <button type="button" class="btn btn-outline-secondary" data-interval="week">Týden</button>
+                <button type="button" class="btn btn-outline-secondary active" data-interval="month">Měsíc</button>
+                <button type="button" class="btn btn-outline-secondary" data-interval="year">Rok</button>
+                <button type="button" class="btn btn-outline-secondary" data-interval="all">Celkově</button>
+            </div>
+        </div>
+
+        <div class="row g-3">
+            <div class="col-12 col-xl-8">
+                <div class="card h-100">
+                    <div class="card-header">
+                        <i class="bi bi-graph-up"></i> Příjem a výdej
+                        <span class="small text-body-secondary">po dnech</span>
+                    </div>
+                    <div class="card-body">
+                        <div id="dietChartBalance" style="height:340px"></div>
+                    </div>
+                </div>
+            </div>
+
+            <div class="col-12 col-xl-4">
+                <div class="card h-100">
+                    <div class="card-header">
+                        <i class="bi bi-pie-chart"></i> Příjem a výdej
+                        <span class="small text-body-secondary">poměr</span>
+                    </div>
+                    <div class="card-body">
+                        <div id="dietChartRatio" style="height:300px"></div>
+                        <div class="small text-body-secondary text-center" id="dietRatioText">–</div>
+                    </div>
+                </div>
+            </div>
+
+            <div class="col-12 col-xl-8">
+                <div class="card h-100">
+                    <div class="card-header">
+                        <i class="bi bi-bar-chart-steps"></i> Příjem
+                        <span class="small text-body-secondary">podle složení (g)</span>
+                    </div>
+                    <div class="card-body">
+                        <div id="dietChartMacros" style="height:320px"></div>
+                    </div>
+                </div>
+            </div>
+
+            <div class="col-12 col-xl-4">
+                <div class="card h-100">
+                    <div class="card-header d-flex justify-content-between align-items-center gap-2">
+                        <span><i class="bi bi-calendar3"></i> Detail dne</span>
+                        <input type="date" class="form-control form-control-sm w-auto" id="dietDayDate">
+                    </div>
+                    <div class="card-body">
+                        <div id="dietChartDay" style="height:200px"></div>
+                        <div class="small text-body-secondary text-center mb-2" id="dietDayTotal">–</div>
+                        <ul class="list-group list-group-flush small" id="dietDayItems"
+                            style="max-height:170px;overflow:auto"></ul>
+                    </div>
+                </div>
+            </div>
+
+            <div class="col-12">
+                <div class="card">
+                    <div class="card-header d-flex flex-wrap justify-content-between align-items-center gap-2">
+                        <span>
+                            <i class="bi bi-clock-history"></i> Zápisy
+                            <span class="small text-body-secondary ms-1" id="dietTimelineInfo"></span>
+                        </span>
+                        <div class="btn-group btn-group-sm" role="group" id="dietTimelineGroup" aria-label="Období zápisů">
+                            <button type="button" class="btn btn-outline-secondary" data-tinterval="day">Den</button>
+                            <button type="button" class="btn btn-outline-secondary active" data-tinterval="week">Týden</button>
+                            <button type="button" class="btn btn-outline-secondary" data-tinterval="month">Měsíc</button>
+                        </div>
+                    </div>
+                    <div class="card-body">
+                        <div class="d-flex gap-2 overflow-auto pb-1" id="dietTimeline"></div>
+                    </div>
+                </div>
+            </div>
+
+            <div class="col-12">
+                <div class="card">
+                    <div class="card-header d-flex flex-wrap justify-content-between align-items-center gap-2">
+                        <span>
+                            <i class="bi bi-speedometer2"></i> Vývoj váhy
+                            <span class="small text-body-secondary ms-1">kg</span>
+                        </span>
+                        <div class="btn-group btn-group-sm" role="group" id="dietWeightGroup" aria-label="Období vývoje váhy">
+                            <button type="button" class="btn btn-outline-secondary" data-winterval="week">Týden</button>
+                            <button type="button" class="btn btn-outline-secondary active" data-winterval="month">Měsíc</button>
+                            <button type="button" class="btn btn-outline-secondary" data-winterval="year">Rok</button>
+                            <button type="button" class="btn btn-outline-secondary" data-winterval="all">Celkově</button>
+                        </div>
+                    </div>
+                    <div class="card-body">
+                        <div id="dietChartWeight" style="height:260px"></div>
+                    </div>
+                </div>
+            </div>
+        </div>
     </div>
 
     <!--
@@ -1233,6 +1439,7 @@ $hrZoneLabel = static function (array $band, int $index): string {
 <script src="<?= $asset('/assets/js/views/stats.js') ?>"></script>
 <script src="<?= $asset('/assets/js/views/gpx_calendar.js') ?>"></script>
 <script src="<?= $asset('/assets/js/views/gpx_stats.js') ?>"></script>
+<script src="<?= $asset('/assets/js/views/diet.js') ?>"></script>
 <script src="<?= $asset('/assets/js/modals/unit.js') ?>"></script>
 <script src="<?= $asset('/assets/js/modals/sport.js') ?>"></script>
 <script src="<?= $asset('/assets/js/modals/training.js') ?>"></script>
@@ -1241,6 +1448,7 @@ $hrZoneLabel = static function (array $band, int $index): string {
 <script src="<?= $asset('/assets/js/modals/series.js') ?>"></script>
 <script src="<?= $asset('/assets/js/modals/copy_plan.js') ?>"></script>
 <script src="<?= $asset('/assets/js/modals/activity.js') ?>"></script>
+<script src="<?= $asset('/assets/js/modals/diet.js') ?>"></script>
 <script src="<?= $asset('/assets/js/app.js') ?>"></script>
 <!-- dashboard (routa #/dashboard) – až po app.js, obaluje jeho refresh funkce -->
 <script src="<?= $asset('/assets/js/dashboard.js') ?>"></script>

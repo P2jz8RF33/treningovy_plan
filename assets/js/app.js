@@ -1,12 +1,13 @@
 /**
  * App – start aplikace, hash router a navbar s plány.
- * Routy: #/dashboard (výchozí – Přehled: plán + GPX), #/kalendar, #/treninky,
- * #/stats, #/gpx_data, #/gpx_stats
+ * Routy: #/dashboard (výchozí – Přehled: plán + GPX), #/dieta (jídelníček),
+ * #/kalendar, #/treninky, #/stats, #/gpx_data, #/gpx_stats
  *
  * Navbar (přepracováno) má vlevo značku (klik = dashboard), za ní odkaz
- * „Dashboard“ a dva dropdowny – plánování (Tréninkové plány / Knihovna /
- * Statistiky) a GPX (GPX data / Statistiky GPX) – a vpravo „Přidat GPX“ +
- * menu uživatele. Výběr aktuálního plánu a Akce plánu jsou ve vlastní liště
+ * „Dashboard“, „Dietu“ a dva dropdowny – plánování (Tréninkové plány /
+ * Knihovna / Statistiky) a GPX (GPX data / Statistiky GPX) – a vpravo
+ * „Přidat GPX“ + „Přidat příjem/výdej“ (dieta) a menu uživatele.
+ * Výběr aktuálního plánu a Akce plánu jsou ve vlastní liště
  * kalendáře (#calendarToolbar v index.php); dashboard má svou lištu
  * (#dashToolbar, obsluhuje assets/js/dashboard.js). Všechny handlery visí na
  * ID, takže přeskládání navbaru JS nijak nemění:
@@ -44,6 +45,7 @@
 const App = {
     routes: {
         '#/dashboard': 'view-dashboard',
+        '#/dieta': 'view-diet',
         '#/kalendar': 'view-calendar',
         '#/treninky': 'view-library',
         '#/stats': 'view-stats',
@@ -62,6 +64,7 @@ const App = {
      */
     viewMeta: {
         '#/dashboard': { label: 'Dashboard', icon: 'bi-speedometer2', group: null },
+        '#/dieta': { label: 'Dieta', icon: 'bi-egg-fried', group: null },
         '#/kalendar': { label: 'Tréninkové plány', icon: 'bi-calendar3', group: 'plans' },
         '#/treninky': { label: 'Knihovna', icon: 'bi-collection', group: 'plans' },
         '#/stats': { label: 'Statistiky', icon: 'bi-bar-chart-line', group: 'plans' },
@@ -157,6 +160,11 @@ const App = {
             Promise.resolve(Dashboard.activate()).catch(() => {});
         }
 
+        // dieta (jídelníček): načtení Přehledu, Detailu dne a Zápisů
+        if (hash === '#/dieta' && typeof Diet !== 'undefined') {
+            Diet.activate();
+        }
+
         // kalendář se kreslí při každém vstupu na #/kalendar (start i návrat z knihovny)
         if (hash === '#/kalendar') {
             this.refreshCalendar();
@@ -196,6 +204,7 @@ const App = {
 
         this.els = {
             addActivityBtn: document.getElementById('btnAddActivity'),
+            addDietEntryBtn: document.getElementById('btnAddDietEntry'),
             newPlanBtn: document.getElementById('btnNewPlan'),
             planToggle: document.getElementById('planDropdownBtn'),
             planLabel: document.getElementById('planDropdownLabel'),
@@ -220,6 +229,19 @@ const App = {
                 }
 
                 ActivityModal.open();
+            });
+        }
+
+        // „Přidat příjem/výdej“ v navbaru otevírá dietní modal zápisu
+        if (this.els.addDietEntryBtn) {
+            this.els.addDietEntryBtn.addEventListener('click', () => {
+                if (typeof DietEntryModal === 'undefined') {
+                    Ui.toast('Modul „Dieta“ se nenačetl (chybí assets/js/modals/diet.js).', 'danger');
+
+                    return;
+                }
+
+                DietEntryModal.open();
             });
         }
 

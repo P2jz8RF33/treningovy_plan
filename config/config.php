@@ -37,6 +37,13 @@ define('MAX_UPLOAD_SIZE', 10 * 1024 * 1024);
 // nastavují níže v HR_ZONES, ne procenty z tohoto čísla.
 define('HR_MAX', 170);
 
+// ------------------------------------------------------------------
+// Dieta (modul jídelníčku, integrace „Hubnu!“ z _DIETA)
+// ------------------------------------------------------------------
+// Referenční linka v grafu Příjem a výdej (kcal) a cílová váha (kg).
+define('DIET_DAILY_TARGET', 2150);
+define('DIET_WEIGHT_TARGET', 100);
+
 // Meze HR zón v bpm – VŠECHNO NA JEDNOM MÍSTĚ.
 //
 // Každá zóna má jen horní mez `to`; dolní mez se bere z předchozí zóny.

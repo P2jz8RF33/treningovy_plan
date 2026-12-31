@@ -1,0 +1,134 @@
+/**
+ * Dieta – styl stránky #/dieta (Zápisy, řádky zápisů) a dietní sekce
+ * dashboardu (řádek „příjem/výdej (rozdíl)“ v buňce kalendáře, Zápisy
+ * posledního týdne pod mapou dne).
+ */
+
+/* ---------------- Zápisy (řada sloupců dnů) ---------------- */
+
+.diet-timeline-row {
+    display: flex;
+    gap: .5rem;
+    width: 100%;
+}
+
+.diet-day-box {
+    flex: 0 0 calc((100% - 3rem) / 7 - 1px);
+    min-width: 120px;
+    padding: .5rem;
+    border: 1px solid var(--bs-border-color, #dee2e6);
+    border-radius: .375rem;
+    background: var(--bs-tertiary-bg, #f8f9fa);
+}
+
+.diet-day-box.is-today {
+    border-color: var(--bs-primary, #0d6efd);
+}
+
+/* jediný den (přepínač „Den“) patří doprava jako dnešek */
+.diet-day-box.is-single {
+    margin-left: auto;
+}
+
+.diet-day-head {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: .25rem;
+    margin-bottom: .25rem;
+    font-size: .875rem;
+    font-weight: 600;
+    line-height: 1.2;
+}
+
+.diet-day-name {
+    white-space: nowrap;
+}
+
+.diet-day-totals {
+    margin-bottom: .25rem;
+    font-size: .72rem;
+    color: var(--bs-secondary-color, #6c757d);
+    white-space: nowrap;
+}
+
+.diet-day-list {
+    display: flex;
+    flex-direction: column;
+    gap: .25rem;
+    max-height: 320px;
+    overflow-y: auto;
+}
+
+.diet-day-empty {
+    font-size: .75rem;
+    font-style: italic;
+    color: var(--bs-secondary-color, #6c757d);
+}
+
+.diet-timeline-item {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: .25rem;
+    padding: .25rem;
+    border-radius: .25rem;
+}
+
+.diet-timeline-name {
+    min-width: 0;
+    font-size: .78rem;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+/* ---------------- dashboard: řádek diety v buňce kalendáře ---------------- */
+
+.dash-cell-diet {
+    font-size: .66rem;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+    line-height: 1.2;
+}
+
+/* výdej > příjem = zeleně (hubneme), jinak červeně */
+.dash-cell-diet.is-good {
+    color: #198754;
+}
+
+.dash-cell-diet.is-bad {
+    color: #dc3545;
+}
+
+.dash-cell.is-other-month .dash-cell-diet {
+    opacity: .4;
+}
+
+/* ---------------- dashboard: Zápisy posledního týdne ---------------- */
+
+.dash-diet-timeline {
+    overflow-x: auto;
+    padding-bottom: .25rem;
+}
+
+.dash-diet-timeline .diet-timeline-row {
+    width: max-content;
+    min-width: 100%;
+}
+
+.dash-diet-timeline .diet-day-box {
+    flex: 0 0 150px;
+    min-width: 150px;
+}
+
+.dash-diet-timeline .diet-day-list {
+    max-height: 220px;
+}
+
+@media (max-width: 575.98px) {
+    .diet-day-box {
+        min-width: 140px;
+    }
+}
