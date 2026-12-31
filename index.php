@@ -93,10 +93,12 @@ $hrZoneLabel = static function (array $band, int $index): string {
 <!--
     Hlavní navbar (přepracování UI):
       vlevo     značka (logo + název „Tréninkové plány“) – klik = dashboard
-      za ní     odkaz „Dashboard“ (výchozí pohled #/dashboard) a dva dropdowny –
+      za ní     odkaz „Dashboard“ (výchozí pohled #/dashboard), „Dieta“
+                (#/dieta, jídelníček) a dva dropdowny –
                 „Tréninkové plány | Knihovna | Statistiky“ a
                 „GPX data | Statistiky GPX“ (dřív jeden dropdown Zobrazení)
-      vpravo    „Přidat GPX“ (nová aktivita) a úplně vpravo menu uživatele
+      vpravo    „Přidat GPX“ (nová aktivita), „Přidat příjem/výdej“ (dieta)
+                a úplně vpravo menu uživatele
 
     Výběr aktuálního plánu ani Akce plánu v navbaru nejsou – týkají se jen
     plánování, takže mají vlastní lištu v kalendáři (#calendarToolbar níže)

@@ -12,6 +12,9 @@
  *        GET /api/day_trainings.php?plan_id=N   (tréninky plánu včetně items)
  *        GET /api/plan_days.php?plan_id=N       (id dnů plánu – i prázdných)
  *        GET /api/gpx_activities.php?month=RRRR-MM&points=1 (aktivity + body tras)
+ *        GET /api/diet.php?action=dashboard&month=RRRR-MM (dieta – součty po
+ *            dnech měsíce, souhrn a zápisy posledního týdne; nepovinné –
+ *            když dieta selže, dashboard jede dál bez dietní sekce)
  *   3. Měsíční mřížka se dvojími daty (plán + GPX): barva buňky podle stavu dne
  *      (zelená = splněno, žlutá = částečně, červená = nesplněno, bílá =
  *      naplánováno/budoucí), jména tréninků s ikonou sportu a dole GPX štítky.
