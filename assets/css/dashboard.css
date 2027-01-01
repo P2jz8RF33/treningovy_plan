@@ -104,28 +104,6 @@
     opacity: .55;
 }
 
-.dash-icon-btn {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    width: 34px;
-    height: 34px;
-    padding: 0;
-    border: 1px solid var(--dash-outline-variant);
-    border-radius: var(--dash-radius-sm);
-    background: var(--dash-surface-lowest);
-    color: var(--dash-on-surface-variant);
-    font-size: 1rem;
-    line-height: 1;
-    transition: background-color .12s ease-out;
-}
-
-.dash-icon-btn:hover,
-.dash-icon-btn:focus-visible {
-    background: var(--dash-surface-low);
-    color: var(--dash-on-surface);
-}
-
 .dash-chips {
     display: flex;
     flex-wrap: wrap;
@@ -517,10 +495,18 @@
     color: var(--dash-on-surface);
 }
 
-.dash-cal-nav {
-    display: flex;
-    align-items: center;
-    gap: 8px;
+/* kalendář podle aktuálního plánu: každý měsíc vlastní blok (nadpis + Po–Ne + mřížka) */
+.dash-month + .dash-month {
+    border-top: 1px solid var(--dash-outline-variant);
+}
+
+.dash-month-title {
+    padding: 10px 16px;
+    font-size: .95rem;
+    font-weight: 700;
+    color: var(--dash-on-surface);
+    background: var(--dash-surface-lowest);
+    border-bottom: 1px solid var(--dash-outline-variant);
 }
 
 .dash-weekdays {

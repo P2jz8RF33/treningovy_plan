@@ -8,16 +8,17 @@
  *      se dashboard po každé změně dat (plán, trénink, aktivita) překreslil.
  *      Routu #/dashboard a výchozí routu má app.js, ten taky volá
  *      Dashboard.activate() při vstupu na dashboard.
- *   2. Načte data ze stávajících API:
+ *   2. Načte data ze stávajících API (vše za období aktuálního plánu od–do,
+ *      bez plánu za aktuální měsíc):
  *        GET /api/day_trainings.php?plan_id=N   (tréninky plánu včetně items)
  *        GET /api/plan_days.php?plan_id=N       (id dnů plánu – i prázdných)
- *        GET /api/gpx_activities.php?month=RRRR-MM&points=1 (aktivity + body tras)
+ *        GET /api/gpx_activities.php?from=&to=&points=1 (aktivity + body tras)
  *        GET /api/diet.php?action=dashboard&month=RRRR-MM&from=&to= (dieta –
- *            součty po dnech měsíce pro mřížku a statistiky za rozsah
- *            aktuálního plánu pro čtyři grafy úplně dole; nepovinné –
- *            když dieta selže, dashboard jede dál bez dietní sekce)
- *   3. Měsíční mřížka se dvojími daty (plán + GPX): barva buňky podle stavu dne
- *      (zelená = splněno, žlutá = částečně, červená = nesplněno, bílá =
+ *            statistiky za rozsah aktuálního plánu: dny pro mřížku a čtyři
+ *            grafy úplně dole; nepovinné – když dieta selže, dashboard jede dál)
+ *   3. Kalendář řídí „Aktuální plán:“ (bez listování měsíci): za každý měsíc
+ *      období jeden blok se dvojími daty (plán + GPX) – barva buňky podle stavu
+ *      dne (zelená = splněno, žlutá = částečně, červená = nesplněno, bílá =
  *      naplánováno/budoucí), jména tréninků s ikonou sportu a dole GPX štítky.
  *   4. Inspektor dne: tréninky plánu (každý s vlastním „Splněno“ – PUT
  *      /api/day_trainings.php?id=N&action=completed), GPX aktivity dne (klik =
@@ -40,13 +41,15 @@ const Dashboard = {
     MAX_PLAN_ROWS: 3,
 
     /**
-     * Stav dashboardu. `year`/`month` je zobrazený měsíc, `selected` vybraný
-     * den (YYYY-MM-DD). Data se drží pro zobrazený měsíc (GPX) a pro celý plán
-     * (tréninky) – stejně jako to dělá kalendář plánů.
+     * Stav dashboardu. `range` je období aktuálního plánu (date_from – date_to;
+     * bez platného plánu aktuální měsíc), `months` měsíce, které období pokrývá
+     * (kalendář je bez listování – řídí ho „Aktuální plán:“), `selected` je
+     * vybraný den (YYYY-MM-DD). GPX data se drží za celé období, tréninky za
+     * celý plán.
      */
     state: {
-        year: 0,
-        month: 0,
+        range: { from: '', to: '' },
+        months: [],
         selected: '',
         plan: null,
         days: [],
@@ -55,7 +58,7 @@ const Dashboard = {
         dayIdsByDate: new Map(),
         gpxRows: [],
         gpxByDate: {},
-        // dieta (GET /api/diet.php?action=dashboard): dny měsíce, souhrn, zápisy týdne
+        // dieta (GET /api/diet.php?action=dashboard): statistiky za období plánu
         diet: null,
         dietByDate: {},
         loading: false,
@@ -109,9 +112,6 @@ const Dashboard = {
             dayMap: document.getElementById('dashDayMap'),
 
             monthTitle: document.getElementById('dashMonthTitle'),
-            prev: document.getElementById('dashPrevMonth'),
-            next: document.getElementById('dashNextMonth'),
-            today: document.getElementById('dashToday'),
             grid: document.getElementById('dashGrid'),
 
             // dietní sekce úplně dole (nadpis + štítky + čtyři grafy)
@@ -126,8 +126,6 @@ const Dashboard = {
 
         const now = new Date();
 
-        this.state.year = now.getFullYear();
-        this.state.month = now.getMonth();
         this.state.selected = Ui.isoDate(now);
 
         this.bindButtons();
@@ -146,21 +144,9 @@ const Dashboard = {
         this.renderPlanBar();
     },
 
-    /** Napojení tlačítek dashboardu (kalendář, úprava dne, výběr plánu). */
+    /** Napojení tlačítek dashboardu (úprava dne, výběr plánu). */
     bindButtons() {
         const els = this.els;
-
-        if (els.prev) {
-            els.prev.addEventListener('click', () => this.shiftMonth(-1));
-        }
-
-        if (els.next) {
-            els.next.addEventListener('click', () => this.shiftMonth(1));
-        }
-
-        if (els.today) {
-            els.today.addEventListener('click', () => this.goToday());
-        }
 
         if (els.editDay) {
             els.editDay.addEventListener('click', () => this.openDayModal());
@@ -223,13 +209,14 @@ const Dashboard = {
     /* ---------------- načítání dat ---------------- */
 
     /**
-     * Načte tréninky plánu, dny plánu a GPX aktivity zobrazeného měsíce
-     * (paralelně) a překreslí celý dashboard. Starší odpověď nesmí přepsat
-     * novější (hlídá `seq` – rychlé přepínání měsíců/plánů).
+     * Načte tréninky plánu, dny plánu, GPX aktivity a dietu za období
+     * aktuálního plánu (od–do; bez plánu aktuální měsíc) paralelně a překreslí
+     * celý dashboard. Starší odpověď nesmí přepsat novější (hlídá `seq` –
+     * rychlé přepínání plánů).
      *
      * @param {{stats?: boolean}} [options] stats: false = nepřenačítat sekci
-     *        Statistiky (ta na zobrazeném měsíci kalendáře nezávisí – používá
-     *        se jen u přepínání měsíců a skoku na dnešek)
+     *        Statistiky (ta na období plánu nezávisí – používá se jen při
+     *        obnově dat, která se statistik netýkají)
      * @returns {Promise<object|null>} stav dashboardu (null = odpověď se zahodila)
      */
     async load(options) {
@@ -243,7 +230,7 @@ const Dashboard = {
         const seq = ++this.state.seq;
         const plan = this.currentPlan();
         const planId = plan ? Number(plan.id) : null;
-        const dietRange = this.dietRange(plan);
+        const range = this.planRange(plan);
 
         this.state.loading = true;
 
@@ -255,15 +242,15 @@ const Dashboard = {
 
         try {
             const results = await Promise.all([
-                Api.get('/api/gpx_activities.php', { month: this.monthKey(), points: 1 }),
+                Api.get('/api/gpx_activities.php', { from: range.from, to: range.to, points: 1 }),
                 planId ? Api.get('/api/day_trainings.php', { plan_id: planId }) : Promise.resolve([]),
                 planId ? Api.get('/api/plan_days.php', { plan_id: planId }) : Promise.resolve([]),
                 // dieta není kritická – když selže (např. chybí migrace), dashboard jede dál
                 Api.get('/api/diet.php', {
                     action: 'dashboard',
-                    month: this.monthKey(),
-                    from: dietRange.from,
-                    to: dietRange.to
+                    month: range.from.slice(0, 7),
+                    from: range.from,
+                    to: range.to
                 }).catch(() => null)
             ]);
 
@@ -275,7 +262,7 @@ const Dashboard = {
             gpxError = (e && e.message) ? e.message : 'data se nepodařilo načíst';
         }
 
-        // mezitím se mohl změnit měsíc / plán -> tenhle (starší) výsledek zahodíme
+        // mezitím se mohl změnit plán -> tenhle (starší) výsledek zahodíme
         if (seq !== this.state.seq) {
             return null;
         }
@@ -283,6 +270,8 @@ const Dashboard = {
         this.state.loading = false;
         this.state.loaded = true;
         this.state.plan = plan;
+        this.state.range = range;
+        this.state.months = this.monthsInRange(range.from, range.to);
         this.state.gpxRows = gpxRows;
         this.state.gpxByDate = this.groupGpx(gpxRows);
         this.state.trainings = trainings;
@@ -303,9 +292,8 @@ const Dashboard = {
         this.renderDayMap();
         this.renderDiet();
 
-        // statistiky pod kalendářem (vlastní endpoint, nezávisí na zobrazeném
-        // měsíci) – po změně dat (plán, trénink, aktivita) se mají načíst znovu;
-        // při pouhém listování měsíci se nepřenačítají
+        // statistiky pod kalendářem (vlastní endpoint, řídí se aktuálním plánem
+        // z lišty) – po každé změně dat (plán, trénink, aktivita) se načtou znovu
         if (withStats && typeof DashStats !== 'undefined') {
             Promise.resolve(DashStats.reload()).catch(() => {});
         }
@@ -341,8 +329,13 @@ const Dashboard = {
     /** Dny měsíce z diety (income/expense/balance) -> mapa „YYYY-MM-DD“ -> den. */
     groupDietDays(diet) {
         const map = {};
+        // dny za celé období plánu (stats.days) – pro mřížku kalendáře;
+        // starší/zkrácená odpověď může mít jen měsíční `days`
+        const list = (diet && diet.stats && Array.isArray(diet.stats.days))
+            ? diet.stats.days
+            : ((diet && Array.isArray(diet.days)) ? diet.days : []);
 
-        ((diet && Array.isArray(diet.days)) ? diet.days : []).forEach((day) => {
+        list.forEach((day) => {
             const iso = String((day && day.date) || '').slice(0, 10);
 
             if (iso) {
@@ -354,14 +347,13 @@ const Dashboard = {
     },
 
     /**
-     * Rozsah dat pro dietní grafy na dashboardu: období aktuálního
-     * tréninkového plánu (date_from – date_to). Bez platného plánu se vezme
-     * zobrazený měsíc kalendáře (první až poslední den), aby sekce nebyla
-     * prázdná.
+     * Období dashboardu podle aktuálního plánu: date_from – date_to. Bez
+     * platného plánu se vezme aktuální měsíc (první až poslední den), aby
+     * kalendář i dieta nebyly prázdné.
      *
      * @returns {{from: string, to: string}}
      */
-    dietRange(plan) {
+    planRange(plan) {
         const from = plan ? String(plan.date_from || '').slice(0, 10) : '';
         const to = plan ? String(plan.date_to || '').slice(0, 10) : '';
         const valid = /^\d{4}-\d{2}-\d{2}$/.test(from)
@@ -372,12 +364,47 @@ const Dashboard = {
             return { from: from, to: to };
         }
 
-        const lastDay = new Date(this.state.year, this.state.month + 1, 0).getDate();
+        const now = new Date();
+        const year = now.getFullYear();
+        const month = now.getMonth();
 
         return {
-            from: this.isoOf(this.state.year, this.state.month, 1),
-            to: this.isoOf(this.state.year, this.state.month, lastDay)
+            from: this.isoOf(year, month, 1),
+            to: this.isoOf(year, month, new Date(year, month + 1, 0).getDate())
         };
+    },
+
+    /**
+     * Měsíce ({year, month}) pokryté obdobím od–do (včetně) – každý měsíc
+     * má v dashboardu vlastní blok mřížky. Pojistka (max. 60 měsíců) brání
+     * zacyklení při nesmyslném rozsahu.
+     */
+    monthsInRange(from, to) {
+        const start = this.parseIso(from);
+        const end = this.parseIso(to);
+
+        if (!start || !end || start > end) {
+            return [];
+        }
+
+        const out = [];
+        let year = start.getFullYear();
+        let month = start.getMonth();
+        const lastYear = end.getFullYear();
+        const lastMonth = end.getMonth();
+
+        for (let i = 0; i < 60 && (year < lastYear || (year === lastYear && month <= lastMonth)); i++) {
+            out.push({ year: year, month: month });
+
+            month += 1;
+
+            if (month > 11) {
+                month = 0;
+                year += 1;
+            }
+        }
+
+        return out;
     },
 
     /**
@@ -494,16 +521,6 @@ const Dashboard = {
 
     /* ---------------- pomocné výpočty ---------------- */
 
-    /** Měsíc pro API: „2026-12“. */
-    monthKey() {
-        return this.state.year + '-' + String(this.state.month + 1).padStart(2, '0');
-    },
-
-    /** Je den v zobrazeném měsíci? */
-    inMonth(iso) {
-        return String(iso || '').slice(0, 7) === this.monthKey();
-    },
-
     /** Je den v rozsahu aktuálního plánu? */
     inPlanRange(iso) {
         const plan = this.state.plan;
@@ -519,17 +536,24 @@ const Dashboard = {
         return value !== '' && value >= from && value <= to;
     },
 
-    /** Když vybraný den není v zobrazeném měsíci, vyber dnešek / první den měsíce. */
+    /** Když vybraný den není v období plánu, vyber dnešek / první den období. */
     ensureSelection() {
-        if (this.inMonth(this.state.selected)) {
+        const range = this.state.range || {};
+        const selected = String(this.state.selected || '');
+
+        if (!range.from || !range.to) {
+            return;
+        }
+
+        if (selected >= range.from && selected <= range.to) {
             return;
         }
 
         const todayIso = Ui.isoDate(new Date());
 
-        this.state.selected = this.inMonth(todayIso)
+        this.state.selected = (todayIso >= range.from && todayIso <= range.to)
             ? todayIso
-            : this.isoOf(this.state.year, this.state.month, 1);
+            : range.from;
     },
 
     /** „YYYY-MM-DD“ -> Date (lokálně, bez posunu časového pásma); neplatné -> null. */
@@ -613,13 +637,13 @@ const Dashboard = {
         return { count: count, meters: meters, seconds: seconds };
     },
 
-    /** Součet GPX aktivit celého zobrazeného měsíce. */
+    /** Součet GPX aktivit za období aktuálního plánu. */
     monthGpxTotals() {
         return this.dayGpxTotals(this.state.gpxRows);
     },
 
     /**
-     * Plán v zobrazeném měsíci: kolik dnů s tréninkem je v rozsahu plánu
+     * Plán v období aktuálního plánu: kolik dnů s tréninkem je v rozsahu plánu
      * a kolik z nich je celých splněných (štítek „Plán splněn: 14 / 25 dnů“).
      */
     monthPlanStats() {
@@ -627,7 +651,7 @@ const Dashboard = {
         let done = 0;
 
         this.state.trainingsByDate.forEach((trainings, iso) => {
-            if (!this.inMonth(iso) || !this.inPlanRange(iso) || !trainings.length) {
+            if (!this.inPlanRange(iso) || !trainings.length) {
                 return;
             }
 
@@ -812,8 +836,9 @@ const Dashboard = {
     },
 
     /**
-     * Nadpis kalendáře = měsíc + souhrn GPX za měsíc:
-     * „Prosinec 2026: 34 aktivit · 117,7 km · 29:07“ (bez GPX jen „Prosinec 2026“).
+     * Nadpis kalendáře = období aktuálního plánu + souhrn GPX za období:
+     * „Prosinec 2026: 34 aktivit · 117,7 km · 29:07“ (jeden měsíc), u víc měsíců
+     * „Prosinec 2026 – Únor 2027: …“ (bez GPX jen popisek období).
      */
     renderMonthSummary() {
         const els = this.els;
@@ -823,7 +848,16 @@ const Dashboard = {
         }
 
         const gpx = this.monthGpxTotals();
-        const title = Ui.MONTH_NAMES[this.state.month] + ' ' + this.state.year;
+        const months = this.state.months || [];
+        let title = '';
+
+        if (months.length) {
+            const first = Ui.MONTH_NAMES[months[0].month] + ' ' + months[0].year;
+            const lastMonth = months[months.length - 1];
+            const last = Ui.MONTH_NAMES[lastMonth.month] + ' ' + lastMonth.year;
+
+            title = months.length === 1 ? first : first + ' – ' + last;
+        }
 
         if (!gpx.count) {
             els.monthTitle.textContent = title;
@@ -1218,7 +1252,10 @@ const Dashboard = {
 
     /* ---------------- vykreslování: měsíční mřížka ---------------- */
 
-    /** Vykreslí mřížku zobrazeného měsíce (7 sloupců, buňky s plánem + GPX). */
+    /**
+     * Vykreslí mřížku za období aktuálního plánu: za každý měsíc v `state.months`
+     * jeden blok (nadpis měsíce + hlavička Po–Ne + buňky s plánem a GPX).
+     */
     renderGrid() {
         const els = this.els;
 
@@ -1227,22 +1264,56 @@ const Dashboard = {
         }
 
         const todayIso = Ui.isoDate(new Date());
-
-        if (els.monthTitle) {
-            els.monthTitle.textContent = Ui.MONTH_NAMES[this.state.month] + ' ' + this.state.year;
-        }
+        const months = (Array.isArray(this.state.months) && this.state.months.length)
+            ? this.state.months
+            : [{ year: new Date().getFullYear(), month: new Date().getMonth() }];
 
         els.grid.textContent = '';
 
         const fragment = document.createDocumentFragment();
 
-        Ui.monthCells(this.state.year, this.state.month).forEach((info) => {
-            fragment.appendChild(this.buildCell(info, todayIso));
+        months.forEach((ym) => {
+            fragment.appendChild(this.buildMonthBlock(ym, todayIso));
         });
 
         els.grid.appendChild(fragment);
 
         return els.grid;
+    },
+
+    /** Jeden měsíc mřížky: nadpis („Prosinec 2026“) + Po–Ne + buňky dnů. */
+    buildMonthBlock(ym, todayIso) {
+        const block = document.createElement('div');
+        block.className = 'dash-month';
+        block.setAttribute('data-month', ym.year + '-' + String(ym.month + 1).padStart(2, '0'));
+
+        const title = document.createElement('div');
+        title.className = 'dash-month-title';
+        title.textContent = Ui.MONTH_NAMES[ym.month] + ' ' + ym.year;
+        block.appendChild(title);
+
+        const head = document.createElement('div');
+        head.className = 'dash-weekdays';
+        head.setAttribute('aria-hidden', 'true');
+
+        Ui.WEEKDAYS.forEach((name) => {
+            const span = document.createElement('span');
+            span.textContent = String(name).toUpperCase();
+            head.appendChild(span);
+        });
+
+        block.appendChild(head);
+
+        const grid = document.createElement('div');
+        grid.className = 'dash-grid';
+
+        Ui.monthCells(ym.year, ym.month).forEach((info) => {
+            grid.appendChild(this.buildCell(info, todayIso));
+        });
+
+        block.appendChild(grid);
+
+        return block;
     },
 
     /**
@@ -1264,23 +1335,26 @@ const Dashboard = {
         const cell = document.createElement('button');
         cell.type = 'button';
         cell.className = 'dash-cell state-' + state;
-        cell.setAttribute('data-date', iso);
         cell.setAttribute('data-state', state);
         cell.disabled = other;
         cell.title = this.fmtDay(iso) + (isToday ? ' (dnes)' : '');
 
+        // výplňové buňky sousedních měsíců nejsou dny mřížky (nemají data-date):
+        // jinak by se při víc měsících dal den najít dvakrát (výplň + vlastní buňka)
         if (other) {
             cell.classList.add('is-other-month');
+        } else {
+            cell.setAttribute('data-date', iso);
+
+            if (iso === this.state.selected) {
+                cell.classList.add('is-selected');
+                cell.setAttribute('aria-pressed', 'true');
+            }
         }
 
         if (isToday) {
             cell.classList.add('is-today');
             cell.setAttribute('aria-current', 'date');
-        }
-
-        if (iso === this.state.selected) {
-            cell.classList.add('is-selected');
-            cell.setAttribute('aria-pressed', 'true');
         }
 
         // horní řádek: číslo dne + ikona stavu / štítek Dnes
@@ -1467,40 +1541,6 @@ const Dashboard = {
         this.renderDayMap();
 
         return value;
-    },
-
-    /** Přepne měsíc (◀ ▶) a načte data; výběr dne se srovná na nový měsíc. */
-    shiftMonth(delta) {
-        let month = this.state.month + delta;
-        let year = this.state.year;
-
-        while (month < 0) {
-            month += 12;
-            year -= 1;
-        }
-
-        while (month > 11) {
-            month -= 12;
-            year += 1;
-        }
-
-        this.state.month = month;
-        this.state.year = year;
-        this.ensureSelection();
-
-        // statistiky na měsíci kalendáře nezávisí → jen kalendář a inspektor
-        return this.load({ stats: false });
-    },
-
-    /** Skok na dnešní den (měsíc + výběr). */
-    goToday() {
-        const now = new Date();
-
-        this.state.year = now.getFullYear();
-        this.state.month = now.getMonth();
-        this.state.selected = Ui.isoDate(now);
-
-        return this.load({ stats: false });
     },
 
     /**
@@ -1743,8 +1783,8 @@ const Dashboard = {
  *   - celková mapa všech tras (GpxMap) s filtrem podle sportu.
  *
  * Endpoint vrací i body tras (ořezané na 120 bodů na aktivitu, max 200 aktivit),
- * takže mapa nepotřebuje další request. Filtr plánu je nezávislý na „Aktuálním
- * plánu“ v liště dashboardu (výchozí = všechny plány, stejně jako v návrhu).
+ * takže mapa nepotřebuje další request. Plán se v sekci nevybírá – bere se vždy
+ * aktuální plán z lišty („Aktuální plán:“), filtr je jen podle sportu.
  * ========================================================================= */
 const DashStats = {
     /** Cache elementů (plní init). */
@@ -1757,8 +1797,8 @@ const DashStats = {
     /** Ochrana proti doručení starší odpovědi (rychlé přepínání filtrů). */
     seq: 0,
 
-    /** Stav sekce: vybraný plán (0 = všechny), sport (0 = všechny), metrika grafu. */
-    state: { planId: 0, sportId: 0, metric: 'distance', loaded: false },
+    /** Stav sekce: sport (0 = všechny), metrika grafu. Plán = aktuální plán z lišty. */
+    state: { sportId: 0, metric: 'distance', loaded: false },
 
     /** Highcharts instance (před překreslením se ničí). */
     charts: { progress: null, sport: null },
@@ -1791,7 +1831,6 @@ const DashStats = {
 
         this.els = {
             title: document.getElementById('dashStatsTitle'),
-            planSelect: document.getElementById('dashStatsPlan'),
             sportSelect: document.getElementById('dashStatsSport'),
             kpi: document.getElementById('dashStatsKpi'),
             metricTabs: document.getElementById('dashStatsMetricTabs'),
@@ -1820,16 +1859,9 @@ const DashStats = {
         this.bound = true;
     },
 
-    /** Napojení ovládacích prvků sekce (filtry, přepínač metriky, filtr mapy). */
+    /** Napojení ovládacích prvků sekce (filtr sportu, přepínač metriky, filtr mapy). */
     bind() {
         const els = this.els;
-
-        if (els.planSelect) {
-            els.planSelect.addEventListener('change', () => {
-                this.state.planId = Number(els.planSelect.value) || 0;
-                this.load();
-            });
-        }
 
         if (els.sportSelect) {
             els.sportSelect.addEventListener('change', () => {
@@ -1866,12 +1898,28 @@ const DashStats = {
         }
     },
 
-    /** Obnova po změně dat dashboardu (plán, trénink, aktivita) – drží filtry. */
+    /** Obnova po změně dat dashboardu (plán, trénink, aktivita) – drží filtr sportu. */
     reload() {
         return this.load();
     },
 
-    /** Načte statistiky pro zvolené filtry a překreslí sekci. */
+    /**
+     * Id aktuálního plánu z lišty dashboardu („Aktuální plán:“) – podle něj se
+     * statistiky filtrují. 0 = žádný plán (pak API bere všechny plány).
+     */
+    planId() {
+        if (typeof Dashboard !== 'undefined' && typeof Dashboard.currentPlan === 'function') {
+            const plan = Dashboard.currentPlan();
+
+            if (plan && plan.id) {
+                return Number(plan.id);
+            }
+        }
+
+        return 0;
+    },
+
+    /** Načte statistiky pro aktuální plán a zvolený sport, překreslí sekci. */
     async load() {
         this.init();
 
@@ -1885,7 +1933,7 @@ const DashStats = {
 
         try {
             const data = await Api.get('/api/dashboard_stats.php', {
-                plan_id: this.state.planId,
+                plan_id: this.planId(),
                 sport_id: this.state.sportId
             });
 
@@ -2096,23 +2144,6 @@ const DashStats = {
     renderFilters() {
         const els = this.els;
         const d = this.data;
-
-        if (els.planSelect) {
-            els.planSelect.textContent = '';
-            els.planSelect.appendChild(this.option('0', 'Všechny plány'));
-            (d.plans || []).forEach((plan) => {
-                els.planSelect.appendChild(this.option(String(plan.id), plan.name));
-            });
-
-            // vybraný plán už neexistuje (smazán) → zpět na „všechny plány“
-            if (this.state.planId > 0 && !(d.plans || []).some((p) => Number(p.id) === this.state.planId)) {
-                this.state.planId = 0;
-                this.load();
-                return;
-            }
-
-            els.planSelect.value = String(this.state.planId);
-        }
 
         if (els.sportSelect) {
             els.sportSelect.textContent = '';

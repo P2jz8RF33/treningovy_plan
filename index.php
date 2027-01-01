@@ -275,12 +275,12 @@ $hrZoneLabel = static function (array $band, int $index): string {
 
                 <div class="dash-chips">
                     <span class="dash-chip dash-chip-gpx" id="dashGpxChip"
-                          title="GPX aktivity za zobrazený měsíc">
+                          title="GPX aktivity za období aktuálního plánu">
                         <i class="bi bi-signpost-split" aria-hidden="true"></i>
                         <span id="dashGpxChipText">GPX: 0 aktivit</span>
                     </span>
                     <span class="dash-chip dash-chip-plan" id="dashPlanChip"
-                          title="Splněné dny plánu v zobrazeném měsíci">
+                          title="Splněné dny plánu v období aktuálního plánu">
                         <i class="bi bi-check-circle" aria-hidden="true"></i>
                         <span id="dashPlanChipText">Plán splněn: – / – dnů</span>
                     </span>
@@ -331,40 +331,29 @@ $hrZoneLabel = static function (array $band, int $index): string {
             </div>
         </section>
 
-        <!-- měsíční mřížka se dvojími daty (plán + GPX) -->
+        <!--
+            Kalendář podle aktuálního plánu (bez listování měsíci): období
+            „Aktuální plán“ (i přes víc měsíců) – každý měsíc vlastní blok
+            s hlavičkou Po–Ne a mřížkou buněk. Kreslí Dashboard.renderGrid().
+        -->
         <section class="dash-calendar" id="dashCalendar">
             <div class="dash-cal-head">
                 <div class="dash-cal-title-wrap">
                     <h1 id="dashMonthTitle">–</h1>
                 </div>
-                <div class="dash-cal-nav">
-                    <button type="button" id="dashPrevMonth" class="dash-icon-btn"
-                            title="Předchozí měsíc" aria-label="Předchozí měsíc">
-                        <i class="bi bi-chevron-left" aria-hidden="true"></i>
-                    </button>
-                    <button type="button" id="dashToday" class="dash-btn"
-                            title="Přejít na dnešní den">Dnes</button>
-                    <button type="button" id="dashNextMonth" class="dash-icon-btn"
-                            title="Další měsíc" aria-label="Další měsíc">
-                        <i class="bi bi-chevron-right" aria-hidden="true"></i>
-                    </button>
-                </div>
             </div>
 
-            <div class="dash-weekdays" aria-hidden="true">
-                <span>PO</span><span>ÚT</span><span>ST</span><span>ČT</span>
-                <span>PÁ</span><span>SO</span><span>NE</span>
-            </div>
-
-            <!-- buňky měsíce kreslí Dashboard.renderGrid() v dashboard.js -->
-            <div id="dashGrid" class="dash-grid"></div>
+            <!-- bloky měsíců (nadpis + Po–Ne + buňky) kreslí Dashboard.renderGrid() -->
+            <div id="dashGrid"></div>
         </section>
 
         <!--
             Statistiky pod kalendářem – plní DashStats
             v assets/js/dashboard.js, data počítá GET /api/dashboard_stats.php:
+              - plán = aktuální plán z lišty („Aktuální plán:“), filtr je jen
+                podle sportu (přepínač plánu v sekci není),
               - nadpis = jeden řádek „Prosinec: 1. 12. – 31. 12. (k 27. 12. · 34
-                aktivit · 15 aktivních dnů)“, filtry plánu a sportu,
+                aktivit · 15 aktivních dnů)“,
               - 4 KPI karty (vzdálenost GPX vs. plán, úspěšnost plánu, čas a
                 aktivity GPX, tepy/stoupání/energie),
               - progres (Vzdálenost / Čas / Tréninky) + podíl sportů (donut)
@@ -378,11 +367,6 @@ $hrZoneLabel = static function (array $band, int $index): string {
                     <h2 id="dashStatsTitle">–</h2>
                 </div>
                 <div class="dash-stats-filters">
-                    <label class="dash-stats-filter" for="dashStatsPlan">
-                        <i class="bi bi-calendar3" aria-hidden="true"></i>
-                        <select id="dashStatsPlan" class="form-select form-select-sm"
-                                aria-label="Filtr plánu"></select>
-                    </label>
                     <label class="dash-stats-filter" for="dashStatsSport">
                         <i class="bi bi-person-walking" aria-hidden="true"></i>
                         <select id="dashStatsSport" class="form-select form-select-sm"
